@@ -91,10 +91,11 @@ export function withOrderGroups(list, structure, choices = {}) {
   for (const g of structure?.groups || []) for (const o of g.organisations || []) for (const x of o.directoryGroups || []) {
     if (!x.slug || !x.name) continue;
     bySlug.set(x.slug, x.name);
-    for (const p of x.parts ? x.parts.flatMap((part) => part.people || []) : x.people || []) if (p.rosterId) add(p.rosterId, x.name);
+    // A card added by hand may have no record id: it is matched by name (Stanley Osei-Bonsu).
+    for (const p of x.parts ? x.parts.flatMap((part) => part.people || []) : x.people || []) if (p.rosterId) add(p.rosterId, x.name); else if (p.name && p.bishop !== false) add(`name:${nameKey(p.name)}`, x.name);
   }
   for (const [id, chosen] of Object.entries(choices || {})) if (chosen?.length) byPerson.set(id, new Set(chosen.map((c) => bySlug.get(c.slug)).filter(Boolean)));
-  const own = (p) => byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || null;
+  const own = (p) => byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || (p.role === 'bishop' ? byPerson.get(`name:${nameKey(p.name)}`) : null) || null;
   const bishops = new Map();
   for (const p of list) if (p.role === 'bishop' && own(p)) bishops.set(nameKey(p.name), own(p));
   return list.map((p) => {
