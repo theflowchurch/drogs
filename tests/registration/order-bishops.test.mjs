@@ -138,3 +138,22 @@ test('27 Nov: a bishop who moves church, country and organization is moved on ev
   const api = listedAndNewPeople(s, refs).find((p) => p.id === 'B7');
   assert.deepEqual([api.denomination, api.country], ['First Love Church', 'Zambia'], 'API');
 });
+test('29 Nov: a Reverend whose sign-up gives no title stays Rev., and the photo edit uses the Reverend uniform', async () => {
+  const { applyAction, emptyState, syncRoll, shownPhoto } = await import('../../src/registration/model.mjs');
+  const { needsAutoPhoto } = await import('../../src/server/auto-photo.mjs');
+  const refs = [{ id: 'P1', role: 'pastor', title: 'Rev.', name: 'Noah Example', gender: 'male', organization: 'United Denominations', denomination: 'Castle City Church', bishop: 'Kofi Mensah', image: 'assets/portraits/P1.webp' }];
+  const me = { id: 'n1', email: 'noah@example.com' };
+  const form = { role: 'pastor', title: '', firstName: 'Noah', lastName: 'Example', gender: 'male', email: me.email, phone: '+233244000000', dob: '1985-03-14', organization: 'United Denominations', denomination: 'Castle City Church', country: 'Ghana', city: 'Accra', church: 'Accra', yearAppointed: '2019', yearOrdained: '2025', photo: 'n1/p.webp', photoConfirmed: true, consentedAt: '2026-11-29T00:00:00Z', bishopId: 'B1', referenceId: 'P1' };
+  let s = applyAction({ ...emptyState(), testEmails: [me.email] }, me, 'submit', form, undefined, refs);
+  assert.equal(s.registrations[0].data.title, 'Rev.', 'the record\'s title is kept');
+  // One already edited in the pastor's suit before this fix: the edit comes off and our portrait shows again.
+  const r = s.registrations[0];
+  Object.assign(r, { status: 'confirmed', data: { ...r.data, title: '' }, autoPhoto: 'n1/edited.webp', autoPhotoGroup: 'pastor-male-ud', autoPhotoSource: 'asset:assets/portraits/P1.webp' });
+  const fixed = syncRoll(s, refs, 'record-titles-test');
+  const after = fixed.registrations[0];
+  assert.equal(after.data.title, 'Rev.');
+  assert.equal(after.autoPhoto, '');
+  assert.deepEqual(shownPhoto(after, refs[0]), { photo: '', image: 'assets/portraits/P1.webp' });
+  // The photo is looked at again, in the Reverend's uniform.
+  assert.equal(needsAutoPhoto({ ...after, data: { ...after.data, title: '' } }, new Map(refs.map((p) => [p.id, p]))), true);
+});

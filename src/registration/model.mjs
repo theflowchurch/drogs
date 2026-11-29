@@ -285,6 +285,8 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   { id: 'one-week-to-confirm-2026-11-26', oneWeekDeadline: true },
   // Office, 27 Nov: rebuild the structure once so Deep Love Church International (Stanley Osei-Bonsu) is in it.
   { id: 'deep-love-in-structure-2026-11-27' },
+  // Office, 29 Nov: Reverends whose sign-up had no title keep "Rev." (Noah Fomadedzi).
+  { id: 'record-titles-2026-11-29', recordTitles: true },
   // Office, 26 Nov: the United Reasonable Service Church group is now also a denomination.
   // Its 21 bishops and their pastors move to it; their old church becomes their branch.
   // Joel and Sara Obuobisa stay in Pacific Islands Missionary Church; the rest of
@@ -479,6 +481,20 @@ export function syncRoll(state, people, version) {
       const old = Math.max(Date.parse(r.submittedAt || r.createdAt || '') || 0, Date.parse(r.claimWaitFrom || '') || 0);
       if (!old) return r;
       return { ...r, claimWaitFrom: new Date(Math.min(old + 7 * 86400000, now)).toISOString() };
+    });
+  }
+  // Office, 29 Nov: sign-ups that came without a title take their record's (Rev., Lady
+  // Rev.), and an automatic edit made in the pastor's uniform comes off, so the
+  // portrait we hold shows again; the photo is then checked afresh in the right uniform.
+  if (fixes.some(f => f.recordTitles)) {
+    const recs = new Map([...people, ...(next.extraReferences || [])].map(p => [p.id, { ...p, ...(next.overrides[p.id] || {}) }]));
+    next.registrations = (next.registrations || []).map(r => {
+      const title = r.data?.title || recordTitle(recs.get(r.data?.referenceId), r.data);
+      if (r.data?.role !== 'pastor' || !/rev/i.test(title || '')) return r;
+      const out = { ...r, data: { ...r.data, title } };
+      if (String(r.autoPhotoGroup || '').startsWith('pastor-'))
+        Object.assign(out, { autoPhoto: '', autoPhotoSource: '', autoPhotoGroup: '', autoPhotoTries: 0, autoPhotoOk: false, autoPhotoFailed: false, autoPhotoNote: '', autoPhotoError: '' });
+      return out;
     });
   }
   if (fixes.some(f => f.memberPhotos)) for (const r of state.registrations || []) {
@@ -870,6 +886,12 @@ function syncReference(state, r, { byOffice = false, changed = null } = {}) {
 }
 // Which record a linked person is, as it stood when they linked to it: so a later
 // move of role or church can be told from the record's own (office, 22 Nov).
+// Office, 29 Nov (Rev. Noah Fomadedzi's photo was edited into a pastor's suit): a
+// sign-up that gives no title keeps the one on the record it is linked to.
+export function recordTitle(rec, data) {
+  if (!rec || !data || data.title || data.role !== 'pastor' || rec.role !== 'pastor') return '';
+  return rec.title === 'Rev.' || (rec.title === 'Lady Rev.' && data.gender === 'female') ? rec.title : '';
+}
 function noteRecord(state, r, references) {
   const id = r?.data?.referenceId;
   if (!id || r.recordFor === id || !references?.length) return;
@@ -1429,6 +1451,8 @@ export function applyAction(
     checkBlocked(state, r, profile, data);
     r.data = data;
     noteRecord(state, r, references);
+    const kept = recordTitle(data.referenceId && overlayReferences(references, state).find((p) => p.id === data.referenceId), data);
+    if (kept) r.data = { ...data, title: kept };
     r.updatedAt = now;
     r.status =
       action === "save"

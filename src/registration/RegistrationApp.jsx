@@ -51,6 +51,7 @@ import {
   nearMatches,
   dobClose,
   titleFor,
+  recordTitle,
   BISHOP_TITLES_FEMALE,
   PASTOR_TITLES,
   withStanding,
@@ -2107,6 +2108,9 @@ function RegistrationForm({
       const next = { ...d, referenceId: ref.id, name: ref.name, firstName: parts.given, lastName: parts.surname, photoConfirmed: false };
       if (!d.country && ref.country) next.country = ref.country;
       if (!d.city && ref.city) next.city = ref.city;
+      // Office, 29 Nov: a Reverend's title is filled in from the record, so the photo is edited in the right uniform.
+      const title = recordTitle(ref, d);
+      if (title) next.title = title;
       // Office, 22 Nov: what we hold is filled in for them to check and correct.
       if (!d.church && ref.branch) next.church = ref.branch;
       for (const k of ["yearAppointed", "yearOrdained", "yearConsecrated"]) if (!d[k] && ref[k]) next[k] = String(ref[k]);

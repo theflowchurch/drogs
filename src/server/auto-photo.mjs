@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { uniformGroup, uniformPrompt, UNIFORMS } from '../registration/uniforms.mjs';
-import { titleFor, overlayReferences, likelyRecords, applyAction, recordMoved, namesAlike } from '../registration/model.mjs';
+import { titleFor, recordTitle, overlayReferences, likelyRecords, applyAction, recordMoved, namesAlike } from '../registration/model.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { applySettings } from './settings.mjs';
 
@@ -84,14 +84,15 @@ function sourceFor(r, refs) {
   if (ref?.image && !recordMoved(r)) return { source: `asset:${ref.image}`, ours: true };
   return r.data?.photo ? { source: r.data.photo, ours: false } : null;
 }
-const groupOf = (r) => uniformGroup({ ...r.data, title: titleFor(r.data) });
+// A sign-up with no title takes its record's (Rev., Lady Rev.) so a Reverend is never put in a pastor's suit (office, 29 Nov).
+const groupOf = (r, refs = new Map()) => { const d = { ...r.data, title: r.data?.title || recordTitle(refs.get(r.data?.referenceId), r.data) }; return uniformGroup({ ...d, title: titleFor(d) }); };
 // Who needs a look (office, 19 Nov): everyone who registers. A new person with no
 // photo of ours has their upload edited. Someone we already have a photo for is
 // checked against the details they filled in, and edited only when the uniform
 // does not match. Done once per photo and group; changing either looks again.
 export function needsAutoPhoto(r, refs = new Map()) {
   if (r?.status === 'draft' || r?.status === 'denied' || !r?.data) return false;
-  const src = sourceFor(r, refs), group = groupOf(r);
+  const src = sourceFor(r, refs), group = groupOf(r, refs);
   if (!src || !group) return false;
   const same = r.autoPhotoSource === src.source && r.autoPhotoGroup === group;
   if (same && (r.autoPhoto || r.autoPhotoFailed || r.autoPhotoOk || r.autoPhotoNote)) return false;
@@ -131,13 +132,13 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
   });
   async function process(r) {
     if (!config.geminiKey || running.has(r.userId)) return 'skipped';
-    const src = sourceFor(r, refs), group = groupOf(r);
+    const src = sourceFor(r, refs), group = groupOf(r, refs);
     if (!src || !group) return 'skipped';
     running.add(r.userId);
     const { source, ours } = src, key = config.geminiKey;
     const tries = (r.autoPhotoSource === source && r.autoPhotoGroup === group ? Number(r.autoPhotoTries || 0) : 0) + 1;
     // Only while the person's photo and details are still the ones looked at.
-    const still = (x) => (sourceFor(x, refs)?.source === source && groupOf(x) === group);
+    const still = (x) => (sourceFor(x, refs)?.source === source && groupOf(x, refs) === group);
     const done = (patch) => save(r.userId, r.year, (x) => (still(x) ? { autoPhotoSource: source, autoPhotoGroup: group, autoPhotoTries: tries, autoPhotoAt: new Date().toISOString(), autoPhoto: '', autoPhotoOk: false, autoPhotoFailed: false, autoPhotoNote: '', autoPhotoError: '', ...patch } : {}));
     try {
       const original = ours ? await readFile(new URL(source.slice(6), root)) : await storage.bytes(source);
