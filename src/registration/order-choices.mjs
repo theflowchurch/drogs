@@ -78,3 +78,29 @@ export function applyOrderChoices(groups, choices, cardFor) {
   }
   return groups;
 }
+
+// Office, 29 Nov: the Order of Bishops groups (UD Ghana Central, West, East and every
+// other) are offered in every group filter, alongside each record's own group. A
+// bishop is in the groups the Order pages show them in, or the ones they chose; a
+// pastor is in their bishop's. Built from the structure in use, so the office's
+// changes to the Order pages reach the filters too.
+const nameKey = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export function withOrderGroups(list, structure, choices = {}) {
+  const bySlug = new Map(), byPerson = new Map();
+  const add = (id, name) => { if (!byPerson.has(id)) byPerson.set(id, new Set()); byPerson.get(id).add(name); };
+  for (const g of structure?.groups || []) for (const o of g.organisations || []) for (const x of o.directoryGroups || []) {
+    if (!x.slug || !x.name) continue;
+    bySlug.set(x.slug, x.name);
+    for (const p of x.parts ? x.parts.flatMap((part) => part.people || []) : x.people || []) if (p.rosterId) add(p.rosterId, x.name);
+  }
+  for (const [id, chosen] of Object.entries(choices || {})) if (chosen?.length) byPerson.set(id, new Set(chosen.map((c) => bySlug.get(c.slug)).filter(Boolean)));
+  const own = (p) => byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || null;
+  const bishops = new Map();
+  for (const p of list) if (p.role === 'bishop' && own(p)) bishops.set(nameKey(p.name), own(p));
+  return list.map((p) => {
+    const groups = p.role === 'bishop' ? own(p) : bishops.get(nameKey(p.bishop));
+    return groups?.size ? { ...p, orderGroups: [...groups] } : p;
+  });
+}
+export const inGroup = (p, group) => !group || p.group === group || Boolean(p.orderGroups?.includes(group));
+export const groupNames = (list) => [...new Set(list.flatMap((p) => [p.group, ...(p.orderGroups || [])]).filter(Boolean))].sort();

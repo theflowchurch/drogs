@@ -1,6 +1,8 @@
 "use client";
 import { useMemo, useState } from "react";
-import { directoryPeople, titleFor, placeOf, orgLabel, caps, bySurname } from "./model.mjs";
+import { directoryPeople, titleFor, placeOf, orgLabel, caps, bySurname, orderChoicesOf } from "./model.mjs";
+import { withOrderGroups } from "./order-choices.mjs";
+import { ORGANISATIONS as ORDER_STRUCTURE } from "./ministry-organisations.mjs";
 
 // Office → Data: pick who, narrow down, tick the columns, download CSV or Excel.
 // Everything the office has asked for by hand so far (bishops missing years, pastors
@@ -61,16 +63,17 @@ export default function DataExport({ state, people, year }) {
   const [only, setOnly] = useState([]);
   const [columns, setColumns] = useState(DEFAULT_COLUMNS);
   const [format, setFormat] = useState("xlsx");
-  const everyone = useMemo(() => directoryPeople(state, people, year), [state, people, year]);
+  // The Order of Bishops groups (UD Ghana Central and the rest) narrow the list too (office, 29 Nov).
+  const everyone = useMemo(() => withOrderGroups(directoryPeople(state, people, year), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state)), [state, people, year]);
   const options = useMemo(() => ({
-    group: [...new Set(everyone.map((p) => p.group || orgLabel(p.organization)).filter(Boolean))].sort(),
+    group: [...new Set(everyone.flatMap((p) => [p.group || orgLabel(p.organization), ...(p.orderGroups || [])]).filter(Boolean))].sort(),
     denomination: [...new Set(everyone.map((p) => caps(p.denomination)).filter(Boolean))].sort(),
     country: [...new Set(everyone.map((p) => p.country).filter(Boolean))].sort(),
     bishop: everyone.filter((p) => p.role === "bishop").map((b) => b.name).sort(),
   }), [everyone]);
   const rows = useMemo(() => everyone
     .filter((p) => who === "both" || p.role === who)
-    .filter((p) => !narrow.group || (p.group || orgLabel(p.organization)) === narrow.group)
+    .filter((p) => !narrow.group || (p.group || orgLabel(p.organization)) === narrow.group || Boolean(p.orderGroups?.includes(narrow.group)))
     .filter((p) => !narrow.denomination || caps(p.denomination) === narrow.denomination)
     .filter((p) => !narrow.country || p.country === narrow.country)
     .filter((p) => !narrow.bishop || p.name === narrow.bishop || p.bishop === narrow.bishop)

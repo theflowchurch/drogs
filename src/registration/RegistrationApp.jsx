@@ -80,6 +80,7 @@ import {
   inGoodStanding,
   claimDeadline,
   claimDaysLeft,
+  orderChoicesOf,
 } from "./model.mjs";
 import {
   currencyFor,
@@ -99,7 +100,7 @@ import { rosterFrom, publicRosterFrom } from "./live-roster.mjs";
 import PageStructure from "./PageStructure.jsx";
 import OrderGroupsPicker from "./OrderGroupsPicker.jsx";
 import NewDenomination, { NEW_DENOMINATION } from "./NewDenomination.jsx";
-import { orderGroupsOf } from "./order-choices.mjs";
+import { orderGroupsOf, withOrderGroups, inGroup, groupNames } from "./order-choices.mjs";
 import { ORGANISATIONS as ORDER_STRUCTURE } from "./ministry-organisations.mjs";
 const RosterContext = createContext(people);
 // The office home is the office page already open: its address is never written in
@@ -2993,7 +2994,7 @@ function Dot({ person }) {
 }
 const personMatches = (p, f) =>
   (!f.org || p.organization === f.org) &&
-  (!f.group || p.group === f.group) &&
+  inGroup(p, f.group) && // the record's own group or an Order of Bishops group (29 Nov)
   (!f.denomination || (f.denomination === NO_DENOMINATION ? p.denominationListed === false : p.denomination === f.denomination)) &&
   (!f.country || p.country === f.country) &&
   (!f.state ||
@@ -3078,13 +3079,13 @@ function DirectoryFilters({ filter, setFilter, options, site = "" }) {
 // Choices come from the records in view, so an organization narrows the
 // denominations and countries offered.
 const filterOptions = (list, org, group = "") => {
-  const scope = list.filter((p) => (!org || p.organization === org) && (!group || p.group === group));
+  const scope = list.filter((p) => (!org || p.organization === org) && inGroup(p, group));
   const unique = (field, from) =>
     [...new Set(from.map((p) => p[field]).filter(Boolean))].sort();
   return {
     organization: unique("organization", list),
     // Every group of the organization stays offered after one is picked (19 Nov).
-    group: unique("group", list.filter((p) => !org || p.organization === org)),
+    group: groupNames(list.filter((p) => !org || p.organization === org)), // with the Order of Bishops groups (29 Nov)
     // Only denominations that still exist; the rest fall under "No denomination".
     denomination: unique("denomination", scope.filter((p) => p.denominationListed !== false)),
     unlisted: scope.filter((p) => p.denominationListed === false).length,
@@ -3202,7 +3203,7 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
     [selectedId, setSelectedId] = useState(null);
   const all = useMemo(() => {
     const catalog = catalogOf(state);
-    const everyone = directoryPeople(state, rosterFrom(state, people), year).map((p) => ({ ...p, denominationListed: denominationListed(catalog, p) }));
+    const everyone = withOrderGroups(directoryPeople(state, rosterFrom(state, people), year).map((p) => ({ ...p, denominationListed: denominationListed(catalog, p) })), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
     // The registered view is what the public roll counts: people confirmed this year.
     return mode === "registered"
       ? everyone.filter((p) => p.registration?.status === "confirmed")
@@ -3918,8 +3919,8 @@ function PublicDirectory({ data, embedded = false, role: fixedRole = null }) {
   }, [people, data.source, data.photos, data.roll]);
   const index = useMemo(() => new Map([...pastorsByBishop(peopleForSite(base, site).filter(p => inChurch(church, p)))].map(([id, qs]) => [id, qs.map((q) => q.id)])), [base, site, church]);
   const list = useMemo(() => {
-    return peopleForSite(base, site).filter(p => inChurch(church, p)).map((p) => ({ ...p, denomination: caps(p.denomination), ...(data.catalog ? { denominationListed: denominationListed(data.catalog, p) } : {}) }));
-  }, [base, data.catalog, site, church]);
+    return withOrderGroups(peopleForSite(base, site).filter(p => inChurch(church, p)).map((p) => ({ ...p, denomination: caps(p.denomination), ...(data.catalog ? { denominationListed: denominationListed(data.catalog, p) } : {}) })), data.pageStructure || ORDER_STRUCTURE, data.orderChoices || {});
+  }, [base, data.catalog, data.pageStructure, data.orderChoices, site, church]);
   const [role, setRole] = useState(fixedRole || (site && !embedded ? "pastor" : null)),
     [q, setQ] = useState("");
   const legend = data.photos === "confirmed" && (

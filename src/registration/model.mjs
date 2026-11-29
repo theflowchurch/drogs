@@ -673,7 +673,7 @@ export const publicOverlay = (state, people) => {
   orderChoices: orderChoicesOf(state),
   };
 };
-function orderChoicesOf(state) {
+export function orderChoicesOf(state) {
   const approved = new Set((state.profiles || []).filter((p) => p.role === "bishop" && p.bishopApproved).map((p) => p.id));
   const refOf = new Map((state.profiles || []).map((p) => [p.id, p.referenceId]));
   const out = {};

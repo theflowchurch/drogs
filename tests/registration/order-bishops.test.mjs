@@ -178,3 +178,22 @@ test('29 Nov: people the office deleted or hid are left out of public data and t
   assert.deepEqual(built.map((p) => p.id), publicPeople(all, removed).map((p) => p.id), 'public-people.json is up to date (npm run build makes it)');
   assert.ok(!built.some((p) => removed.includes(p.id)));
 });
+test('29 Nov: the Order of Bishops groups (UD Ghana Central and the rest) are in every group filter', async () => {
+  const { withOrderGroups, inGroup, groupNames } = await import('../../src/registration/order-choices.mjs');
+  const structure = { groups: [{ organisations: [{ directoryGroups: [
+    { slug: 'ud-ghana-central', name: 'UD Ghana Central', people: [{ rosterId: 'B1' }] },
+    { slug: 'ud-ghana-west', name: 'UD Ghana West', people: [{ rosterId: 'B2' }] },
+  ] }] }] };
+  const list = [
+    { id: 'B1', role: 'bishop', name: 'Kofi Mensah', group: 'UD Ghana' },
+    { id: 'B2', role: 'bishop', name: 'Ama Owusu', group: 'UD Ghana' },
+    { id: 'u:9', referenceId: 'B3', role: 'bishop', name: 'New Bishop', group: 'UD Ghana' },
+    { id: 'P1', role: 'pastor', name: 'Yaw Pastor', bishop: 'Kofi Mensah', group: 'UD Ghana' },
+  ];
+  // B3 chose West himself; B2 moved to Central by his own choice.
+  const out = withOrderGroups(list, structure, { B3: [{ slug: 'ud-ghana-west' }], B2: [{ slug: 'ud-ghana-central' }] });
+  assert.deepEqual(groupNames(out), ['UD Ghana', 'UD Ghana Central', 'UD Ghana West']);
+  assert.deepEqual(out.filter((p) => inGroup(p, 'UD Ghana Central')).map((p) => p.id), ['B1', 'B2', 'P1'], 'a pastor follows their bishop');
+  assert.deepEqual(out.filter((p) => inGroup(p, 'UD Ghana West')).map((p) => p.id), ['u:9']);
+  assert.equal(out.filter((p) => inGroup(p, 'UD Ghana')).length, 4, 'the record group still works');
+});
