@@ -650,21 +650,29 @@ export function deadlineHidden(state, people) {
   const ok = goodStandingIds(state, people);
   return [...people, ...(state.extraReferences || [])].map((p) => p.id).filter((id) => id && !ok.has(id));
 }
-export const publicOverlay = (state, people) => ({
+// Office, 29 Nov: people the office deleted or hid are for the office alone. Public
+// data carries only their id (so a page built earlier still drops them), never
+// their name or details; the published list of records leaves them out.
+export const officeRemoved = (state) => new Set([...(state?.hidden || []),
+  ...Object.entries(state?.overrides || {}).filter(([, v]) => v?.deleted).map(([k]) => k)]);
+export const publicOverlay = (state, people) => {
+  const removed = officeRemoved(state);
+  return {
   year: state.year,
   signup: signupOf(state),
   catalog: catalogOf(state),
   hidden: [...new Set([...(state.hidden || []), ...deadlineHidden(state, people)])],
   deadline: deadlineOf(state),
-  overrides: Object.fromEntries(Object.entries(state.overrides || {}).map(([k, v]) => [k, scrubContacts(v)])),
-  extraReferences: (state.extraReferences || []).map(scrubContacts),
+  overrides: Object.fromEntries(Object.entries(state.overrides || {}).map(([k, v]) => [k, removed.has(k) ? { deleted: true } : scrubContacts(v)])),
+  extraReferences: (state.extraReferences || []).filter((p) => !removed.has(p.id)).map(scrubContacts),
   // The office's edits to the Order of Bishops / Councils structure and the
   // pastors' boxes (admin › Bishops and pastors pages); null keeps the published ones.
   pageStructure: state.pageStructure || null,
   pastorBoxes: state.pastorBoxes || null,
   // Bishops' own choice of groups (19 Nov), once their change is public.
   orderChoices: orderChoicesOf(state),
-});
+  };
+};
 function orderChoicesOf(state) {
   const approved = new Set((state.profiles || []).filter((p) => p.role === "bishop" && p.bishopApproved).map((p) => p.id));
   const refOf = new Map((state.profiles || []).map((p) => [p.id, p.referenceId]));

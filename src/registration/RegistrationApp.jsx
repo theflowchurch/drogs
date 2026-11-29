@@ -94,7 +94,7 @@ import PortraitImage from './PortraitImage';
 import { shortDateTime, longDate } from "./format.mjs";
 import { checkAttire, expectedAttire } from "./attire-check.mjs";
 import DataExport from "./DataExport.jsx";
-import people from "./reference-people.json";
+import people from "./public-people.json"; // without the people the office deleted or hid (29 Nov)
 import { rosterFrom, publicRosterFrom } from "./live-roster.mjs";
 import PageStructure from "./PageStructure.jsx";
 import OrderGroupsPicker from "./OrderGroupsPicker.jsx";

@@ -21,3 +21,6 @@ for (const file of publishedPortraits([...people, ...replacements])) {
 await writeFile('public/.nojekyll','');
 // The API reference is published at /docs from the same Markdown.
 await writeFile('src/registration/api-docs.json',JSON.stringify({markdown:await readFile('API.md','utf8')}));
+// Office, 29 Nov: the pages built ahead of time leave out people the office deleted or hid.
+const { writePublicPeople } = await import('./lib/public-people.mjs');
+await writePublicPeople();

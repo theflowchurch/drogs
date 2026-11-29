@@ -32,7 +32,7 @@ function useChurchRoster(site) {
       const snapshot = await api.publicDirectory();
       if (!Array.isArray(snapshot.referencePeople)) {
         if (process.env.NEXT_PUBLIC_REGISTRATION_BACKEND === 'mysql') throw Error('The current directory could not be loaded. Please try again shortly.');
-        snapshot.referencePeople = (await import('./reference-people.json')).default;
+        snapshot.referencePeople = (await import('./public-people.json')).default;
       }
       if (mounted.current) { setData(snapshot); setError(''); }
     }

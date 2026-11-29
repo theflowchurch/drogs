@@ -157,3 +157,24 @@ test('29 Nov: a Reverend whose sign-up gives no title stays Rev., and the photo 
   // The photo is looked at again, in the Reverend's uniform.
   assert.equal(needsAutoPhoto({ ...after, data: { ...after.data, title: '' } }, new Map(refs.map((p) => [p.id, p]))), true);
 });
+test('29 Nov: people the office deleted or hid are left out of public data and the built pages; only their id remains', async () => {
+  const { publicOverlay, visibleState, officeRemoved, emptyState } = await import('../../src/registration/model.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const { publicPeople } = await import('../../scripts/lib/public-people.mjs');
+  const state = { ...emptyState(), hidden: ['H1'], overrides: { D1: { deleted: true, name: 'Gone Person', city: 'Accra' }, K1: { city: 'Tema' } }, extraReferences: [{ id: 'D1', name: 'Gone Person' }, { id: 'X1', name: 'Kept Person' }] };
+  assert.deepEqual([...officeRemoved(state)].sort(), ['D1', 'H1']);
+  for (const view of [publicOverlay(state, []), visibleState(state, { id: 'm', email: 'm@example.com', office: false }, [], [])]) {
+    assert.deepEqual(view.overrides.D1, { deleted: true }, 'only the id, no name');
+    assert.equal(view.overrides.K1.city, 'Tema');
+    assert.deepEqual(view.extraReferences.map((p) => p.id), ['X1']);
+    assert.ok(!JSON.stringify(view).includes('Gone Person'));
+  }
+  assert.equal(visibleState(state, { id: 'o', email: 'o@example.com', office: true }, [], []).overrides.D1.name, 'Gone Person', 'the office still sees everything');
+  // The pages are built from the records without the saved list.
+  const removed = JSON.parse(await readFile('data/removed-from-public.json', 'utf8'));
+  const all = JSON.parse(await readFile('src/registration/reference-people.json', 'utf8'));
+  const built = JSON.parse(await readFile('src/registration/public-people.json', 'utf8'));
+  assert.ok(removed.length > 0);
+  assert.deepEqual(built.map((p) => p.id), publicPeople(all, removed).map((p) => p.id), 'public-people.json is up to date (npm run build makes it)');
+  assert.ok(!built.some((p) => removed.includes(p.id)));
+});

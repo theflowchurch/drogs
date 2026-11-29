@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, isArchbishop, newBishopWaiting, blockMatch, BLOCKED } from '../registration/model.mjs';
+import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, isArchbishop, newBishopWaiting, blockMatch, BLOCKED } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { HttpError, emailAddress, sessionCookie, officeDoor, rateLimit, digest, checkPassword } from './auth.mjs';
@@ -231,6 +231,18 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
     if (inGoodStanding(reg)) return { step: 'ok' };
     return { step: 'standing', status: reg?.status === 'confirmed' ? 'payment' : reg?.status || 'none', role: reg?.data?.role || '' };
   }
+  // The published list of records without the people the office deleted or hid
+  // (office, 29 Nov), with its own version so browsers and caches never mix the two.
+  let publicRosterCache = null;
+  async function publicRoster(state) {
+    if (!state && publicRosterCache && Date.now() - publicRosterCache.at < 30000) return publicRosterCache;
+    state ||= pool ? await transaction(pool, conn => readState(conn)) : {}; // no database only in tests
+    const removed = officeRemoved(state);
+    const key = [...removed].sort().join(',');
+    if (publicRosterCache?.key !== key) publicRosterCache = { key, version: removed.size ? `${rosterVersion}.${createHash('sha256').update(key).digest('hex').slice(0, 16)}` : rosterVersion, people: referencePeople.filter(p => !removed.has(p.id)) };
+    publicRosterCache.at = Date.now();
+    return publicRosterCache;
+  }
   handle.orderAccess = orderAccess;
   return handle;
   async function handle(request) {
@@ -310,7 +322,13 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
       if (path === '/api/registration/references' && method === 'GET') {
         // Only the contact-free published sheet data, never the server's
         // contact-enriched matching records. No account is needed to read it.
-        return json({ rosterVersion, referencePeople }, 200, url.searchParams.get('version') === rosterVersion ? { 'Cache-Control': 'public, max-age=31536000, immutable' } : {});
+        // The office gets every record; everyone else never sees the people the
+        // office deleted or hid (office, 29 Nov).
+        const asked = url.searchParams.get('version');
+        if ((await auth.actor(request))?.office)
+          return json({ rosterVersion, referencePeople }, 200, asked === rosterVersion ? { 'Cache-Control': 'private, max-age=31536000, immutable' } : { 'Cache-Control': 'no-store' });
+        const pub = await publicRoster();
+        return json({ rosterVersion: pub.version, referencePeople: pub.people }, 200, asked === pub.version ? { 'Cache-Control': 'public, max-age=31536000, immutable' } : { 'Cache-Control': 'no-store' });
       }
       if (path === '/api/registration/public-directory' && method === 'GET') {
         // Open to everyone: the roll carries no contact details. Cached briefly and
@@ -322,7 +340,7 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
           // tab, including draft uploads. Individual review lists stay private.
           const progress = photoProgress(state, people);
           const { missingIds, replaceIds, ...photoTotals } = progress;
-          publicCache = { at: Date.now(), value: { rosterVersion, source: config.publicDirectory, photos: config.publicPhotos, photoProgress: photoTotals, photoGroups: photoProgressGroups(state, people, progress), roll: publicRoll(state, people), ...publicOverlay(state, people) } };
+          publicCache = { at: Date.now(), value: { rosterVersion: (await publicRoster(state)).version, source: config.publicDirectory, photos: config.publicPhotos, photoProgress: photoTotals, photoGroups: photoProgressGroups(state, people, progress), roll: publicRoll(state, people), ...publicOverlay(state, people) } };
         }
         return json(publicCache.value, 200, { 'Cache-Control': 'public, max-age=30' });
       }
@@ -484,7 +502,7 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
           // Payment evidence is available only to its owner and the office.
           view.registrations = view.registrations.map(r => r.userId === actor.id ? r : { ...r, proof: undefined });
         }
-        return json({ ...view, rosterVersion, ...(actor.office ? { photoProgress: photoProgress(state, people) } : {}), office: actor.office, payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
+        return json({ ...view, rosterVersion: actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office ? { photoProgress: photoProgress(state, people) } : {}), office: actor.office, payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
       }
       if (path === '/api/registration/communication/send' && method === 'POST') {
         // A broadcast from the office to everyone, all bishops, all pastors, or chosen people.

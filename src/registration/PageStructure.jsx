@@ -6,7 +6,7 @@ import { overlayReferences } from './model.mjs';
 import { rosterFrom } from './live-roster.mjs';
 import { liveRoll } from './live-patch.mjs';
 import { orderEntries, pastorGroups } from './public-entries.mjs';
-import referencePeople from './reference-people.json';
+import referencePeople from './public-people.json'; // without the people the office deleted or hid (29 Nov)
 
 // Admin › Bishops and pastors pages (office, 17 Nov): everything the Order of
 // Bishops, Councils and pastors' pages show that is not on a person's own record:

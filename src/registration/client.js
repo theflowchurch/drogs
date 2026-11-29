@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import people from "./reference-people.json";
+import people from "./public-people.json"; // without the people the office deleted or hid (29 Nov)
 import { photoProgress } from './photo-progress.mjs';
 import { createRegistrationRequest } from './request.mjs';
 import { createRosterLoader } from './live-roster.mjs';

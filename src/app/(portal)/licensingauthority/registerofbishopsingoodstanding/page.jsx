@@ -1,6 +1,6 @@
 import BishopsApp from '../../../../registration/BishopsApp';
 import { ALL_BISHOPS } from '../../../../registration/ministry-organisations.mjs';
-import people from '../../../../registration/reference-people.json';
+import people from '../../../../registration/public-people.json';
 import { bishopEntries } from '../../../../registration/public-entries.mjs';
 // The public list of bishops (office, 15 Nov; at /licensingauthority/registerofbishopsingoodstanding/ since 19 Nov; before that /registerofbishopsingoodstanding/
 // since 17 Nov): everyone on the Order of Bishops page, A to Z. Once open, the
