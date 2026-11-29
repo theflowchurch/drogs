@@ -1115,8 +1115,11 @@ export function claimDeadlines(state, now = Date.now()) {
   const waiting = (state.registrations || []).filter((r) => r.year === state.year && r.data?.role === "pastor" && r.status === "unclaimed" && !r.manual && Number.isFinite(waitingFrom(r)));
   const due = (r, ms) => now >= waitingFrom(r) + ms;
   return {
-    remind: waiting.filter((r) => !r.claimReminderAt && due(r, reminderMs(r)) && !due(r, claimMs(r))),
-    expire: waiting.filter((r) => due(r, claimMs(r))),
+    remind: waiting.filter((r) => !r.claimReminderAt && !r.claimReminderQueuedAt && due(r, reminderMs(r)) && !due(r, claimMs(r))),
+    // Office, 29 Nov: a reminder kept back by the email limit holds the removal until it
+    // has gone out, and the pastor then still has a day (test accounts: the usual gap).
+    expire: waiting.filter((r) => due(r, claimMs(r)) && !(r.claimReminderQueuedAt && !r.claimReminderAt)
+      && !(r.claimReminderQueuedAt && now < Date.parse(r.claimReminderAt) + Math.min(DAY_MS, claimMs(r) - reminderMs(r)))),
   };
 }
 // Someone who registered as new may be on our list under a fuller or slightly
@@ -2181,7 +2184,7 @@ export function applyAction(
   } else if (action === "broadcast") {
     // The message itself goes out by email; the audit trail keeps what was sent and to how many.
     office();
-    detail = { subject: String(payload.subject || "").slice(0, 200), audience: String(payload.audience || "all"), recipients: Number(payload.recipients) || 0, ...(payload.failed ? { failed: Number(payload.failed) } : {}) };
+    detail = { subject: String(payload.subject || "").slice(0, 200), audience: String(payload.audience || "all"), recipients: Number(payload.recipients) || 0, ...(payload.waiting ? { waiting: Number(payload.waiting) } : {}), ...(payload.failed ? { failed: Number(payload.failed) } : {}) };
   } else if (action === "openYear") {
     office();
     if (Number(payload.year) !== state.year + 1)

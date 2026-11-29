@@ -57,9 +57,13 @@ const sendResend = async message => {
   }
 };
 const mailer = { sendMail: message => config.resendKey ? sendResend(message) : nodemailer.createTransport(config.smtp).sendMail(message) };
+// Emails refused because the sending limit is reached wait and go out later (office, 29 Nov).
+// Sign-in codes go straight out (a code is only useful at once).
+const { createOutbox } = await import('../src/server/outbox.mjs');
+const outbox = createOutbox({ pool, send: message => mailer.sendMail(message) });
 const auth = createAuth({ pool, config, mailer });
 const storage = createStorage({ pool, config });
-const api = createApi({ pool, config, auth, storage, mailer });
+const api = createApi({ pool, config, auth, storage, mailer: outbox, outbox });
 const port = Number(process.env.PORT || 3000);
 const app = next({ dev, hostname: '0.0.0.0', port });
 await app.prepare();
@@ -84,8 +88,11 @@ photos.unref();
 // Members' saved changes go public 30 minutes later (19 Nov). Checked every minute.
 const dueChanges = setInterval(() => api.applyDue().catch(error => console.error('Applying saved changes failed:', error?.message || error)), 60000);
 dueChanges.unref();
+// Waiting emails: tried every five minutes; a reached daily limit is tried again hourly.
+const waitingMail = setInterval(() => outbox.flush().catch(error => console.error('Sending waiting emails failed:', error?.message || error)), 300000);
+waitingMail.unref();
 setTimeout(() => api.sweepDeadlines().catch(error => console.error('Bishop deadline check failed:', error?.message || error)), 60000).unref();
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
-  clearInterval(cleanup); clearInterval(deadlines); clearInterval(photos); clearInterval(dueChanges);
+  clearInterval(cleanup); clearInterval(deadlines); clearInterval(photos); clearInterval(dueChanges); clearInterval(waitingMail);
   server.close(async () => { await pool.end(); await app.close(); process.exit(0); });
 });

@@ -17,6 +17,6 @@ export async function sendViaResend(key, message, fetcher = fetch) {
     response = await fetcher('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
   } catch (error) { throw Error(`Could not reach Resend: ${error.message}`); }
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) { const e = Error(result.message || result.error || `Resend refused the email (status ${response.status})`); e.response = e.message; throw e; }
+  if (!response.ok) { const e = Error(result.message || result.error || `Resend refused the email (status ${response.status})`); e.response = e.message; e.status = response.status; e.code = result.name || ''; throw e; }
   return { messageId: result.id };
 }

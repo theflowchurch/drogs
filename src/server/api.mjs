@@ -49,7 +49,7 @@ const json = (value, status = 200, headers = {}) => Response.json(value, { statu
 export const BLOCK_COOKIE = 'kc_sv';
 const blockedResponse = (config) => new Response('Service Unavailable', { status: 503, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store',
   'Set-Cookie': `${BLOCK_COOKIE}=1; HttpOnly; SameSite=Lax; Path=/; Max-Age=315360000${config.secure ? '; Secure' : ''}` } });
-export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch, logger = console }) {
+export function createApi({ pool, config, auth, storage, mailer, outbox = null, fetcher = fetch, logger = console }) {
   let publicCache = { at: 0, value: null };
   let paymentRate = { at: 0, value: 0 };
   const keys = createKeyService({ pool, config, storage });
@@ -163,6 +163,12 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
       text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nRegister again: ${signup}\n\nIf you think this is a mistake, please contact the office.\n\nKuriake Castle`,
       html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 18px">${esc(lines[1])}</p>${button(signup, 'Register again')}<p style="margin:0 0 12px">If you think this is a mistake, please contact the office.</p><p style="margin:0">Kuriake Castle</p>` });
   }
+  // A code, or the office's test, goes out at once or fails with the reason; never kept back (29 Nov).
+  const sendNow = message => mailer.sendMail(message, { now: true });
+  async function markReminder(userId, year, field, now = Date.now()) {
+    await transaction(pool, async conn => { const before = await readState(conn, true); const after = structuredClone(before); const x = after.registrations.find(y => y.userId === userId && y.year === year); if (x && !x[field]) { x[field] = new Date(now).toISOString(); await persistState(conn, before, after); } });
+  }
+  outbox?.onSent('claimReminder', ref => ref && markReminder(ref.userId, ref.year, 'claimReminderAt'));
   async function sweepDeadlines(now = Date.now()) {
     const state = await transaction(pool, conn => readState(conn, true));
     const { remind, expire } = claimDeadlines(state, now);
@@ -171,9 +177,11 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
     let reminded = 0, removed = 0;
     for (const r of remind) {
       const to = await emailOf(r.userId);
-      try { if (to) await mailer.sendMail(deadlineMail('reminder', { to, ...who(r) })); }
+      let kept = false;
+      try { if (to) kept = Boolean((await mailer.sendMail(deadlineMail('reminder', { to, ...who(r) }), { kind: 'claimReminder', ref: { userId: r.userId, year: r.year } }))?.queued); }
       catch (error) { console.error('deadline reminder failed:', error?.message || error); continue; }
-      await transaction(pool, async conn => { const before = await readState(conn, true); const after = structuredClone(before); const x = after.registrations.find(y => y.userId === r.userId && y.year === r.year); if (x && !x.claimReminderAt) { x.claimReminderAt = new Date(now).toISOString(); await persistState(conn, before, after); } });
+      // Kept back by the email limit (29 Nov): noted as waiting; marked sent when it goes.
+      await markReminder(r.userId, r.year, kept ? 'claimReminderQueuedAt' : 'claimReminderAt', now);
       reminded++;
     }
     for (const r of expire) {
@@ -419,7 +427,7 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
         const key = `chg:${digest(config.secret, `email-change:${actor.id}:${next}`).slice(0, 40)}`, token = String(randomInt(0, 1000000)).padStart(6, '0');
         await pool.execute('INSERT INTO dr_otp (email,code_hash,expires_at,attempts) VALUES (?,?,?,0) ON DUPLICATE KEY UPDATE code_hash=VALUES(code_hash),expires_at=VALUES(expires_at),attempts=0', [key, digest(config.secret, `otp:${key}:${token}`), Date.now() + 600000]);
         try {
-          await mailer.sendMail(brandedMail({ from: config.from, to: next, subject: 'Confirm your new Kuriake Castle email',
+          await sendNow(brandedMail({ from: config.from, to: next, subject: 'Confirm your new Kuriake Castle email',
             text: `Your code to confirm this email address for your Kuriake Castle account is ${token}. It expires in 10 minutes.\n\nIf you did not ask to change your email, you can ignore this message.`,
             html: `<p style="margin:0 0 6px;color:#6a7283">Your code to confirm this email address</p><p style="margin:0 0 18px;font:700 36px/1 -apple-system,Arial,sans-serif;letter-spacing:6px;color:#13324c">${token}</p><p style="margin:0 0 12px">It expires in 10 minutes. Enter it on your Kuriake Castle profile.</p><p style="margin:0;color:#6a7283;font-size:13px">If you did not ask to change your email, you can ignore this message.</p>` }));
         } catch (error) { throw new HttpError(503, `The code could not be sent to that address. Check it is typed correctly, or contact the office. (${String(error?.message || '').slice(0, 120)})`); }
@@ -462,7 +470,7 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
         // The office sees exactly why sign-in codes cannot be sent (the provider's own words).
         if (!actor.office) throw new HttpError(403, 'Office access required.');
         try {
-          await mailer.sendMail({ from: config.from, to: actor.email, subject: 'Kuriake Castle test email', text: `Email sending works. Sent at ${new Date().toISOString()}.` });
+          await sendNow({ from: config.from, to: actor.email, subject: 'Kuriake Castle test email', text: `Email sending works. Sent at ${new Date().toISOString()}.` });
         } catch (error) {
           throw new HttpError(400, `The email service refused: ${String(error?.response || error?.message || error).slice(0, 300)}. From address in use: ${config.from || '(none)'}`);
         }
@@ -502,7 +510,7 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
           // Payment evidence is available only to its owner and the office.
           view.registrations = view.registrations.map(r => r.userId === actor.id ? r : { ...r, proof: undefined });
         }
-        return json({ ...view, rosterVersion: actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office ? { photoProgress: photoProgress(state, people) } : {}), office: actor.office, payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
+        return json({ ...view, rosterVersion: actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office ? { photoProgress: photoProgress(state, people), emailsWaiting: outbox ? await outbox.waiting().catch(() => null) : null } : {}), office: actor.office, payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
       }
       if (path === '/api/registration/communication/send' && method === 'POST') {
         // A broadcast from the office to everyone, all bishops, all pastors, or chosen people.
@@ -520,16 +528,16 @@ export function createApi({ pool, config, auth, storage, mailer, fetcher = fetch
         // thousands) are delivered in the background so the request returns at once;
         // the audit entry is written when delivery finishes either way.
         const deliver = async () => {
-          let sent = 0; const failed = [];
+          let sent = 0, waiting = 0; const failed = [];
           for (const t of targets) {
-            try { await mailer.sendMail(brandedMail({ from: config.from, to: t.email, subject: subj, text: `Dear ${t.name.split(' ')[0]},\n\n${text}\n\nKuriake Castle Office` })); sent++; }
+            try { const r = await mailer.sendMail(brandedMail({ from: config.from, to: t.email, subject: subj, text: `Dear ${t.name.split(' ')[0]},\n\n${text}\n\nKuriake Castle Office` })); if (r?.queued) waiting++; else sent++; }
             catch (error) { failed.push(t.email); logger.error('broadcast failed for', t.email, error.message); }
           }
           await transaction(pool, async conn => {
             const before = await readState(conn, true);
-            await persistState(conn, before, applyAction(before, actor, 'broadcast', { subject: subj, audience, recipients: sent, failed: failed.length }, undefined, people));
+            await persistState(conn, before, applyAction(before, actor, 'broadcast', { subject: subj, audience, recipients: sent, waiting, failed: failed.length }, undefined, people));
           }).catch(error => logger.error('broadcast audit failed', error.message));
-          return { sent, failed };
+          return { sent, waiting, failed };
         };
         if (targets.length > 50) { deliver().catch(error => logger.error('broadcast failed', error.message)); return json({ queued: targets.length }); }
         return json(await deliver());

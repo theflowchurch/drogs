@@ -400,7 +400,7 @@ function Communication({ state, run }) {
           <Field label="Message" wide hint="Each email will be personalised with the recipient’s name."><textarea rows={8} value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
         </div>
         {!api.communicationAvailable && <p className="reg-small">Sending works on the live site, where email is connected.</p>}
-        {result && <p className="reg-small" role="status">{result.queued ? `Sending to ${result.queued.toLocaleString()} people in the background. It will take a few minutes; the result is recorded under History when it finishes.` : `Sent to ${result.sent.toLocaleString()} ${result.sent === 1 ? "person" : "people"}${result.failed?.length ? `; ${result.failed.length} could not be delivered (${result.failed.slice(0, 3).join(", ")}${result.failed.length > 3 ? "…" : ""})` : ""}.`}</p>}
+        {result && <p className="reg-small" role="status">{result.queued ? `Sending to ${result.queued.toLocaleString()} people in the background. It will take a few minutes; the result is recorded under History when it finishes.` : `Sent to ${result.sent.toLocaleString()} ${result.sent === 1 ? "person" : "people"}${result.waiting ? `; ${result.waiting.toLocaleString()} more will go out automatically once the daily email limit allows` : ""}${result.failed?.length ? `; ${result.failed.length} could not be delivered (${result.failed.slice(0, 3).join(", ")}${result.failed.length > 3 ? "…" : ""})` : ""}.`}</p>}
         <div className="reg-form-actions">
           {confirming ? (
             <>
@@ -1060,6 +1060,12 @@ export default function RegistrationApp({
             <fieldset className="reg-workspace-fieldset" disabled={busy}>
               {tab === "Dashboard" && (
                 <>
+                  {state.emailsWaiting?.count > 0 && (
+                    <div className="reg-conflict-banner" role="status">
+                      <b>{state.emailsWaiting.count.toLocaleString()} {state.emailsWaiting.count === 1 ? "email is" : "emails are"} waiting to be sent because the daily email limit was reached.</b>
+                      <span>They go out automatically, oldest first{state.emailsWaiting.nextTry ? `; next try ${shortDateTime(state.emailsWaiting.nextTry)}` : ""}. Nothing needs doing.</span>
+                    </div>
+                  )}
                   <div className="reg-dash-todo"><OfficeTodo state={state} actor={actor} perform={perform} onOpen={(v) => { setTab("Review"); setSub({ ...sub, Review: v }); }} /></div>
                   {conflicts.length > 0 && (
                     <div className="reg-conflict-banner" role="alert">
