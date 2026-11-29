@@ -49,7 +49,7 @@ export function renderMarkdown(md) {
   }
   return out.join("\n");
 }
-export default function Docs({ markdown = docs.markdown, office = true }) {
+export default function Docs({ markdown = docs.markdown }) {
   return (
     <div className="reg-app reg-docs-page">
       <header className="reg-header">
@@ -57,7 +57,7 @@ export default function Docs({ markdown = docs.markdown, office = true }) {
           <span className="reg-brand-mark"><img src={`${base}/assets/brand/castle-logo-blue.png`} alt="" /></span>
           <strong>Kuriake Castle</strong>
         </a>
-        <div className="reg-header-right">{office ? <a className="reg-text" href={`${base}/admin/`}>Office ↗</a> : <a className="reg-text" href={`${base}/directory/`}>Directory ↗</a>}</div>
+        <div className="reg-header-right"><a className="reg-text" href={`${base}/directory/`}>Directory ↗</a></div>{/* Office, 29 Nov: the office address is never written on a public page. */}
       </header>
       <main className="reg-docs" dangerouslySetInnerHTML={{ __html: renderMarkdown(markdown) }} />
       <LegalFooter />

@@ -276,7 +276,7 @@ export default function Settings({ run, state, perform, actor }) {
   useEffect(() => { run(reload); }, []);
   const changed = Object.entries(values).filter(([, v]) => v !== undefined);
   const origin = typeof window === 'undefined' ? 'https://kuriakecastle.org' : window.location.origin;
-  const links = [['Public roll', '/directory/'], ['Sign in', '/signup/#signin'], ['Sign up as a bishop', '/signup/bishop/'], ['Sign up as a pastor', '/signup/pastor/'], ['Pastoral appointments', '/appointments/'], ['Office sign in', '/admin/'], ['API documentation', '/docs/']];
+  const links = [['Public roll', '/directory/'], ['Sign in', '/signup/#signin'], ['Sign up as a bishop', '/signup/bishop/'], ['Sign up as a pastor', '/signup/pastor/'], ['Pastoral appointments', '/appointments/'], ['API documentation', '/docs/']];
   const CATEGORIES = [
     ['Email', 'Sign-in emails, bulk emails and issue reports', ['RESEND_API_KEY', 'SMTP_FROM', 'SUPPORT_EMAIL']],
     ['Payments', 'Paystack card and mobile money payments', ['PAYSTACK_PUBLIC_KEY', 'PAYSTACK_SECRET_KEY']],

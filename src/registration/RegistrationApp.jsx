@@ -102,6 +102,9 @@ import NewDenomination, { NEW_DENOMINATION } from "./NewDenomination.jsx";
 import { orderGroupsOf } from "./order-choices.mjs";
 import { ORGANISATIONS as ORDER_STRUCTURE } from "./ministry-organisations.mjs";
 const RosterContext = createContext(people);
+// The office home is the office page already open: its address is never written in
+// this code, which public pages share (office, 29 Nov).
+const officeHome = () => (typeof window === "undefined" ? "#" : window.location.pathname);
 import { photoProgress, photoTask, PHOTO_REASONS } from './photo-progress.mjs';
 import { snapshotSync, changedFields } from './snapshot-sync.mjs';
 // Everyone Kuriake Castle already knows. Bishops are the linkable approval references;
@@ -834,7 +837,7 @@ export default function RegistrationApp({
             </svg>
           </button>
         )}
-        <a className="reg-brand" href={actor ? (office ? `${base}/admin/` : signupPath) : home} aria-label={brand?.shortName || "Kuriake Castle"}>
+        <a className="reg-brand" href={actor ? (office ? officeHome() : signupPath) : home} aria-label={brand?.shortName || "Kuriake Castle"}>
           {(!churchConfig || churchConfig.logo) && <span className="reg-brand-mark">
             <img src={`${base}/${brand?.logo || "assets/brand/castle-logo-blue.png"}`} alt="" />
           </span>}

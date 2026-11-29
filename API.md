@@ -1,6 +1,6 @@
 # Kuriake Castle data API
 
-Office users create keys in `/admin` → **API keys**. Keys are issued by DROGS and used by CLI agents and other servers to read or manage the data their permissions allow. They are not Cloudflare credentials and never grant database or storage administration access.
+Office users create keys on the office pages → **API keys**. Keys are issued by DROGS and used by CLI agents and other servers to read or manage the data their permissions allow. They are not Cloudflare credentials and never grant database or storage administration access.
 
 Choose a separate key for each connected app, a descriptive name, permissions, and a lifetime of 1–365 days or **never** (the UI offers 7, 30, 90, 365 or Never expires; a never-expiring key can still be revoked). The full key is shown only at creation. MySQL stores a keyed hash, public prefix and metadata. Office users can revoke keys. Removing the issuing email from `ADMIN_EMAILS` also disables its keys. Changing `SESSION_SECRET` invalidates all keys and login sessions.
 
@@ -55,7 +55,7 @@ The preserved older Supabase API documentation is in [LEGACY_API.md](LEGACY_API.
 
 `GET /api/v1/backend/accounts?search=EMAIL_OR_NAME&page=1` returns account signup/last-login dates, recorded login count, role, office access and current-cycle registration status (50 per page, with total). `GET /api/v1/backend/logins?user=USER_ID&before=CURSOR` returns successful email-verified login events, newest first, 50 per page. Omit `user` for all accounts. Both require `backend:read`. No OTPs or session credentials are exposed.
 
-Office admins can also use **Accounts** in `/admin` to search accounts and view their login histories. Apply migration `003_account_activity.sql` before deploying this version. Existing accounts have unknown signup dates; historical login activity cannot be reconstructed. Tracking starts with this release.
+Office admins can also use **Accounts** on the office pages to search accounts and view their login histories. Apply migration `003_account_activity.sql` before deploying this version. Existing accounts have unknown signup dates; historical login activity cannot be reconstructed. Tracking starts with this release.
 
 
 ## Management API for CLI agents
