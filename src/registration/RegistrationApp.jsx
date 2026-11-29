@@ -412,37 +412,6 @@ function Communication({ state, run }) {
     </div>
   );
 }
-// The live dashboard at dashboard.kuriakecastle.org, shown inside the office
-// like an app: fills the work area, expands over the whole screen, minimises to a bar.
-const DASHBOARD_URL = "https://dashboard.kuriakecastle.org/";
-function DashboardFrame() {
-  const [view, setView] = useState("fit"); // fit | full | min
-  useEffect(() => {
-    if (view !== "full") return;
-    const key = (e) => { if (e.key === "Escape") setView("fit"); };
-    document.addEventListener("keydown", key);
-    const old = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", key); document.body.style.overflow = old; };
-  }, [view]);
-  return (
-    <section className={`reg-dash ${view}`} aria-label="Dashboard">
-      <div className="reg-dash-tools">
-        {view === "min" ? (
-          <button type="button" className="reg-dash-tool" onClick={() => setView("fit")} title="Restore the dashboard">▢ Restore</button>
-        ) : (
-          <>
-            <button type="button" className="reg-dash-tool" onClick={() => setView("min")} aria-label="Minimise" title="Minimise">—</button>
-            <button type="button" className="reg-dash-tool" onClick={() => setView(view === "full" ? "fit" : "full")} aria-label={view === "full" ? "Exit full screen" : "Full screen"} title={view === "full" ? "Exit full screen (Esc)" : "Full screen"}>{view === "full" ? "⤡" : "⤢"}</button>
-            <a className="reg-dash-tool" href={DASHBOARD_URL} target="_blank" rel="noreferrer" title="Open in a new tab">↗</a>
-          </>
-        )}
-      </div>
-      {view === "min" && <div className="reg-dash-minbar"><b>Dashboard</b><small>Minimised · it keeps running</small></div>}
-      <iframe className="reg-dash-frame" src={DASHBOARD_URL} title="Kuriake Castle dashboard" allow="clipboard-read; clipboard-write; fullscreen" />
-    </section>
-  );
-}
 // The on-device attire check's verdict, shown to the member under their upload.
 // A photo without the official attire, without a plain white background, or without a face cannot go forward; more than one face is only flagged.
 const attireBlocked = (check) => ["colour", "background", "no-face", "checking"].includes(check?.verdict);
@@ -1098,7 +1067,6 @@ export default function RegistrationApp({
                     <h2>Pastor photos</h2>
                     <PhotoSummary progress={photos} onSelect={openPhotoTasks} />
                   </section>
-                  <DashboardFrame />
                   <section className="reg-dashboard-activity">
                     <History state={state} records={scoped} office={office} actor={actor} year={Number(year)} perform={perform} />
                   </section>
