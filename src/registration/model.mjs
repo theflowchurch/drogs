@@ -2461,7 +2461,9 @@ export function directoryPeople(state, references, year = state.year) {
       ...(recordMoved(registration) && !p.photo ? { image: "" } : {}), // moved role or church: their own photo (22 Nov)
       photo: p.photo || (p.image && !recordMoved(registration) && !(registration?.displayPhoto === "upload" && registration?.photoByOffice) ? "" : d?.photo || draftPhotos.get(p.id) || ""),
       recorded: { email: state.contacts?.[p.id]?.email ?? p.email, phone: state.contacts?.[p.id]?.phone ?? p.phone },
-      updated: Boolean(registration || row?.referenceConfirmedAt),
+      // Office, 29 Nov: a pastor is "claimed" only once their bishop confirmed them (a
+      // sign-up still waiting is not), a bishop "registered" once they submitted.
+      updated: Boolean(row?.referenceConfirmedAt || (registration && (p.role === "pastor" ? registration.status === "confirmed" : registration.status !== "draft"))),
       updatedAt:
         registration?.submittedAt || row?.referenceConfirmedAt || null,
       updatedBy: registration ? "registration" : row ? "bishop" : "",
@@ -2498,7 +2500,7 @@ export function directoryPeople(state, references, year = state.year) {
       email: r.data.email,
       phone: r.data.phone,
       recorded: null,
-      updated: true,
+      updated: r.data.role === "pastor" ? r.status === "confirmed" : r.status !== "draft", // as for listed people (29 Nov)
       updatedAt: r.submittedAt,
       updatedBy: "registration",
       claimed: true,

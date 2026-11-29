@@ -197,3 +197,14 @@ test('29 Nov: the Order of Bishops groups (UD Ghana Central and the rest) are in
   assert.deepEqual(out.filter((p) => inGroup(p, 'UD Ghana West')).map((p) => p.id), ['u:9']);
   assert.equal(out.filter((p) => inGroup(p, 'UD Ghana')).length, 4, 'the record group still works');
 });
+test('29 Nov: a pastor is "claimed" only once their bishop confirmed them, not while waiting', async () => {
+  const { applyAction, emptyState, directoryPeople } = await import('../../src/registration/model.mjs');
+  const refs = [{ id: 'P9', role: 'pastor', title: 'Rev.', name: 'Franklin Example', gender: 'male', organization: 'United Denominations', denomination: 'Castle City Church', bishop: 'Kofi Mensah' }];
+  const me = { id: 'f9', email: 'franklin@example.com' };
+  const form = { role: 'pastor', title: 'Rev.', firstName: 'Franklin', lastName: 'Example', gender: 'male', email: me.email, phone: '+233244000000', dob: '1970-03-14', organization: 'United Denominations', denomination: 'Castle City Church', country: 'Ghana', city: 'Accra', church: 'Tesano', yearAppointed: '2005', yearOrdained: '2012', photo: 'f9/p.webp', photoConfirmed: true, consentedAt: '2026-11-29T00:00:00Z', bishopFirstName: 'Kofi', bishopLastName: 'Mensah', referenceId: 'P9' };
+  const s = applyAction({ ...emptyState(), testEmails: [me.email] }, me, 'submit', form, undefined, refs);
+  assert.equal(s.registrations[0].status, 'unclaimed');
+  assert.equal(directoryPeople(s, refs).find((p) => p.id === 'P9').updated, false, 'waiting: not claimed');
+  s.registrations[0].status = 'confirmed';
+  assert.equal(directoryPeople(s, refs).find((p) => p.id === 'P9').updated, true, 'confirmed: claimed');
+});
