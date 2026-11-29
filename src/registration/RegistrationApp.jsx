@@ -1034,9 +1034,9 @@ export default function RegistrationApp({
                       : n}
                   </span>
                   {n === "To do" && state && todoFor(state, actor).total > 0 && <b>{todoFor(state, actor).total}</b>}
-                  {n === "Review" && scoped.filter((r) => r.status === "unclaimed" || r.status === "pending").length + conflicts.length + unclaimedPeople.length > 0 && (
+                  {n === "Review" && scoped.filter((r) => r.status === "unclaimed" || r.status === "pending").length + scoped.filter((r) => r.payment === "pending").length + conflicts.length + unclaimedPeople.length > 0 && (
                     <b>
-                      {scoped.filter((r) => r.status === "unclaimed" || r.status === "pending").length + conflicts.length + unclaimedPeople.length}
+                      {scoped.filter((r) => r.status === "unclaimed" || r.status === "pending").length + scoped.filter((r) => r.payment === "pending").length + conflicts.length + unclaimedPeople.length}
                     </b>
                   )}
                 </button>
@@ -1146,6 +1146,7 @@ export default function RegistrationApp({
                               {SUB_LABEL[v] || v}
                               {v === "Unclaimed" && scoped.filter((r) => r.status === "unclaimed").length + unclaimedPeople.length > 0 && <b>{scoped.filter((r) => r.status === "unclaimed").length + unclaimedPeople.length}</b>}
                               {v === "Approvals" && scoped.filter((r) => r.status === "pending").length > 0 && <b>{scoped.filter((r) => r.status === "pending").length}</b>}
+                              {v === "Payments" && scoped.filter((r) => r.payment === "pending").length > 0 && <b>{scoped.filter((r) => r.payment === "pending").length}</b>}{/* payments to check (office, 29 Nov) */}
                               {v === "Conflicts" && conflicts.length > 0 && <b>{conflicts.length}</b>}
                             </button>
                           ))}
