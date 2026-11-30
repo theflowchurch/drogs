@@ -208,3 +208,21 @@ test('29 Nov: a pastor is "claimed" only once their bishop confirmed them, not w
   s.registrations[0].status = 'confirmed';
   assert.equal(directoryPeople(s, refs).find((p) => p.id === 'P9').updated, true, 'confirmed: claimed');
 });
+test('30 Nov: someone on our list twice is counted once in Admin, and the duplicate record retires into theirs', async () => {
+  const { applyAction, emptyState, directoryPeople, syncRoll } = await import('../../src/registration/model.mjs');
+  const refs = [
+    { id: 'PB21', role: 'pastor', title: 'Rev.', name: 'Daniel Acheampong', gender: 'male', organization: 'United Denominations', denomination: 'Rose of Sharon', bishop: 'Phillippa-Marka Coker' },
+    { id: 'Sd52fd988', role: 'pastor', title: 'Rev.', name: 'Daniel Acheampong', gender: 'male', organization: 'United Denominations', denomination: 'The Glorious Mega Church', bishop: 'Jude Orraca-Tetteh' },
+  ];
+  const me = { id: 'd1', email: 'daniel@example.com' };
+  const form = { role: 'pastor', title: 'Rev.', firstName: 'Daniel', lastName: 'Acheampong', gender: 'male', email: me.email, phone: '+233244000000', dob: '1975-03-14', organization: 'United Denominations', denomination: 'The Glorious Mega Church', country: 'Ghana', city: 'Accra', church: 'Emmanuel Cathedral', yearAppointed: '2013', yearOrdained: '2020', photo: 'd1/p.webp', photoConfirmed: true, consentedAt: '2026-11-30T00:00:00Z', bishopId: 'B102', referenceId: 'PB21' };
+  let s = applyAction({ ...emptyState(), testEmails: [me.email] }, me, 'submit', form, undefined, refs);
+  s.registrations[0].status = 'confirmed';
+  // Bishop Jude's list names the other record of him.
+  s.rosters = [{ id: 'row1', bishopId: 'b102', year: s.year, name: 'Daniel Acheampong', status: 'active', pastorId: 'd1', referenceId: 'Sd52fd988' }];
+  const registered = directoryPeople(s, refs).filter((p) => p.registration?.status === 'confirmed');
+  assert.deepEqual(registered.map((p) => p.id), ['PB21'], 'one card, not two');
+  const fixed = syncRoll({ ...s, officeFixes: [] }, refs, 'daniel-test');
+  assert.ok(fixed.hidden.includes('Sd52fd988'));
+  assert.equal(fixed.rosters[0].referenceId, 'PB21', "the bishop's list now names the record kept");
+});

@@ -287,6 +287,10 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   { id: 'deep-love-in-structure-2026-11-27' },
   // Office, 29 Nov: Reverends whose sign-up had no title keep "Rev." (Noah Fomadedzi).
   { id: 'record-titles-2026-11-29', recordTitles: true },
+  // Office, 30 Nov: Rev. Daniel Acheampong was on our list twice (same man, same photo):
+  // under Phillippa-Marka Coker (PB21, the record he signed up on) and under Jude
+  // Orraca-Tetteh (Sd52fd988, the one Bishop Jude's list names). One record: PB21.
+  { id: 'daniel-acheampong-one-record-2026-11-30', retire: [{ id: 'Sd52fd988', into: 'PB21' }] },
   // Office, 26 Nov: the United Reasonable Service Church group is now also a denomination.
   // Its 21 bishops and their pastors move to it; their old church becomes their branch.
   // Joel and Sara Obuobisa stay in Pacific Islands Missionary Church; the rest of
@@ -375,6 +379,8 @@ export function syncRoll(state, people, version) {
     if (!next.hidden.includes(id)) next.hidden = [...next.hidden, id];
     next.profiles = (next.profiles || []).map(p => p.referenceId === id ? { ...p, referenceId: into } : p);
     next.registrations = (next.registrations || []).map(r => r.data?.referenceId === id ? { ...r, data: { ...r.data, referenceId: into } } : r);
+    // A bishop's list that named the retired record names the one kept (30 Nov).
+    next.rosters = (next.rosters || []).map(x => x.referenceId === id ? { ...x, referenceId: into } : x);
   }
   for (const fix of fixes) for (const id of fix.onlyBishop || []) {
     if (!ids.has(id)) continue;
@@ -2443,8 +2449,11 @@ export function directoryPeople(state, references, year = state.year) {
   for (const r of submitted)
     if (r.data.referenceId && !registrations.has(r.data.referenceId))
       registrations.set(r.data.referenceId, r);
+  // A bishop's list may name another record of the same person (Daniel Acheampong, 30 Nov):
+  // their own record carries them, so they are counted once.
+  const ownRecord = (userId, r) => r.data.referenceId || state.profiles.find((p) => p.id === userId)?.referenceId || "";
   for (const row of rows)
-    if (row.referenceId && row.pastorId && byUser.has(row.pastorId))
+    if (row.referenceId && row.pastorId && byUser.has(row.pastorId) && [row.referenceId, ""].includes(ownRecord(row.pastorId, byUser.get(row.pastorId))))
       registrations.set(row.referenceId, byUser.get(row.pastorId));
   const people = references.map((p) => {
     const row = linked.get(p.id),
