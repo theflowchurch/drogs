@@ -276,7 +276,17 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         return json({ ok: true }, 200, { 'Set-Cookie': `${ORDER_COOKIE}=${exp}.${orderSig(exp)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${ORDER_MS / 1000}${config.secure ? '; Secure' : ''}` });
       }
       if (path === '/api/registration/auth/office-code' && method === 'POST') {
-        const session = await auth.officeSignIn((await jsonBody(request)).code);
+        const { code } = await jsonBody(request);
+        // Already signed in at the office on this browser ("Keep me signed in", 1 Dec): the
+        // access code opens the door and that session carries on, rather than a short new one.
+        const current = await auth.actor(request);
+        if (current?.office) {
+          await auth.checkOfficeCode(code);
+          const kept = new Headers({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json' });
+          kept.append('Set-Cookie', `${BLOCK_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${config.secure ? '; Secure' : ''}`);
+          return new Response(JSON.stringify({ ok: true, actor: current }), { status: 200, headers: kept });
+        }
+        const session = await auth.officeSignIn(code);
         await auth.signOut(request);
         // The office's own browser is never shut out (26 Nov): signing in clears the mark.
         const headers = new Headers({ 'Cache-Control': 'no-store', 'Content-Type': 'application/json' });

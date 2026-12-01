@@ -3211,9 +3211,10 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
   const all = useMemo(() => {
     const catalog = catalogOf(state);
     const everyone = withOrderGroups(directoryPeople(state, rosterFrom(state, people), year).map((p) => ({ ...p, denominationListed: denominationListed(catalog, p) })), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
-    // The registered view is what the public roll counts: people confirmed this year.
+    // The registered view is what the public roll counts (office, 1 Dec): people in good
+    // standing (confirmed and the payment confirmed, not held), not only confirmed.
     return mode === "registered"
-      ? everyone.filter((p) => p.registration?.status === "confirmed")
+      ? everyone.filter((p) => inGoodStanding(p.registration) && !p.registration.hidden)
       : everyone;
   }, [state, year, mode]);
   // The open record follows the live list, so office edits show at once and a deleted record closes.

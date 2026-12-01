@@ -61,6 +61,10 @@ export function requestHandler({ origin, api, nextHandler }) {
       });
       const response = await api(request);
       const headers = Object.fromEntries(response.headers);
+      // Several cookies in one reply (the office sign-in sets two) must stay separate
+      // headers: merged into one, the second's Max-Age=0 erased the session (1 Dec).
+      const cookies = response.headers.getSetCookie?.() || [];
+      if (cookies.length) headers['set-cookie'] = cookies;
       let bytes = Buffer.from(await response.arrayBuffer());
       // The contact-free roster is ~2 MB as JSON. Compress large API replies
       // for browsers as well as the usual static assets (roughly 90% smaller).
