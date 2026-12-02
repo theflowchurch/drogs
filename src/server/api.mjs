@@ -157,6 +157,15 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nView my registration: ${signin}\n\nKuriake Castle`,
         html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#fff7e6;border:1px solid #f1c56b;border-radius:8px;color:#5c3d00"><b>Your bishop must confirm you by ${esc(when(deadline))}.</b> If you are not confirmed by then, your registration and account will be removed.</p><p style="margin:0 0 18px">${esc(lines[2])}</p>${button(signin, 'View my registration')}<p style="margin:0">Kuriake Castle</p>` });
     }
+    // Office, 2 Dec: bishops have two weeks again; every pastor still waiting is told their new date.
+    if (kind === 'extended') {
+      const lines = [`Your registration on Kuriake Castle is still waiting for ${byBishop} to confirm you.`,
+        `Good news: bishops now have two weeks to confirm their pastors, so your bishop has until ${when(deadline)} to confirm you.`,
+        'Please speak to your bishop and ask them to sign in to Kuriake Castle and confirm you. If you named the wrong bishop, sign in and change your bishop on your profile.'];
+      return brandedMail({ from: config.from, to, subject: `More time: your bishop now has until ${when(deadline)} to confirm you`,
+        text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nView my registration: ${signin}\n\nKuriake Castle`,
+        html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#ecfdf3;border:1px solid #9bd8b4;border-radius:8px;color:#14532d"><b>Your bishop now has until ${esc(when(deadline))} to confirm you.</b> Bishops have two weeks to confirm their pastors.</p><p style="margin:0 0 18px">${esc(lines[2])}</p>${button(signin, 'View my registration')}<p style="margin:0">Kuriake Castle</p>` });
+    }
     const lines = [`Your registration on Kuriake Castle was not confirmed by ${byBishop} within ${test ? '30 minutes' : 'two weeks'}, so your registration and account have been removed.`,
       'If you are still a pastor under this bishop, or under another bishop, please speak to them first and then create a new account and register again.'];
     return brandedMail({ from: config.from, to, subject: 'Your Kuriake Castle account has been removed',
@@ -169,9 +178,28 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     await transaction(pool, async conn => { const before = await readState(conn, true); const after = structuredClone(before); const x = after.registrations.find(y => y.userId === userId && y.year === year); if (x && !x[field]) { x[field] = new Date(now).toISOString(); await persistState(conn, before, after); } });
   }
   outbox?.onSent('claimReminder', ref => ref && markReminder(ref.userId, ref.year, 'claimReminderAt'));
+  // Office, 2 Dec: once, every pastor already waiting for their bishop when bishops got two
+  // weeks again is emailed their new date. The first run notes the time, so only those
+  // who were waiting then are told; each is marked once their email has gone (or is waiting).
+  const NOTICE = 'NOTICE_TWO_WEEKS_2026_12_02';
+  async function noticeTwoWeeks(state, now = Date.now()) {
+    let [[row]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [NOTICE]);
+    if (!row) { await pool.execute('INSERT IGNORE INTO dr_config (name,value,updated_at) VALUES (?,?,?)', [NOTICE, new Date(now).toISOString(), now]); [[row]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [NOTICE]); }
+    const since = Date.parse(row.value);
+    const due = state.registrations.filter(r => r.year === state.year && r.data?.role === 'pastor' && r.status === 'unclaimed' && !r.manual && !r.testAccount && !r.twoWeekNoticeAt
+      && Date.parse(r.submittedAt || r.createdAt || '') < since && Date.parse(claimDeadline(r)) > now);
+    for (const r of due) {
+      const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [r.userId]);
+      try { if (u?.email) await mailer.sendMail(deadlineMail('extended', { to: u.email, name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: claimDeadline(r) })); }
+      catch (error) { console.error('two-week notice failed for one pastor:', error?.message || error); continue; }
+      await markReminder(r.userId, r.year, 'twoWeekNoticeAt', now);
+    }
+    return due.length;
+  }
   async function sweepDeadlines(now = Date.now()) {
     const state = await transaction(pool, conn => readState(conn, true));
     const { remind, expire } = claimDeadlines(state, now);
+    await noticeTwoWeeks(state, now).catch(error => console.error('two-week notice failed:', error?.message || error));
     const emailOf = async id => { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]); return u?.email || ''; };
     const who = r => ({ name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: claimDeadline(r), test: Boolean(r.testAccount) });
     let reminded = 0, removed = 0;
