@@ -4432,6 +4432,9 @@ input[type="date"] {
 /* Office, 2 Dec: why a receipt was not confirmed automatically */
 .reg-receipt-problems { color: #9a3412; margin-top: 4px; }
 
-/* Office, 2 Dec: payments the site confirmed by itself */
-.reg-auto-payments { margin-top: 32px; }
-.reg-auto-payments h2 b { font-size: .8em; color: var(--muted, #6a7283); margin-left: 6px; }
+
+/* Office, 2 Dec: a member's own details that do not fit together */
+.reg-member-warnings { background: #fff7e6; border: 1px solid #f1c56b; color: #5c3d00; border-radius: 10px; padding: 12px 14px; margin: 8px 0; }
+.reg-member-warnings ul { margin: 6px 0 0; padding-left: 18px; }
+.reg-member-warnings li { margin: 4px 0; }
+:root[data-theme="dark"] .reg-member-warnings { background: #3a2a0a; border-color: #8a6a20; color: #f5deb0; }

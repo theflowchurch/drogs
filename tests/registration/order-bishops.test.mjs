@@ -294,17 +294,23 @@ test('2 Dec: a receipt is confirmed at once when its amount and date agree and t
   two = pay(two, other, receipt('1,200.00'), '11111111111', 'h1');
   assert.match(two.registrations.find((x) => x.userId === 'b8').receiptProblems.join(' '), /same receipt/);
 });
-test('2 Dec: the rate from the day they registered counts, and the office can take back an automatic confirmation', async () => {
+test('2 Dec: the rate from the day they registered counts', async () => {
   const { checkReceipt } = await import('../../src/registration/receipt-auto.mjs');
-  const { applyAction, emptyState } = await import('../../src/registration/model.mjs');
   const today = new Date().toISOString().slice(0, 10);
   const text = `Recipient gets GHS 1,100.00\nDate ${today}`;
   // At today's rate (13) 1,100 cedis is short of $100; at the registration-day rate (11) it is right.
   assert.equal(checkReceipt({ text, transactionId: '12345678', usd: 100, rates: { GHS: 13 }, startedAt: new Date().toISOString() }).ok, false);
   assert.equal(checkReceipt({ text, transactionId: '12345678', usd: 100, rates: { GHS: 13 }, ratesThen: { GHS: 11 }, startedAt: new Date().toISOString() }).ok, true);
-  const office = { id: 'o', office: true, email: 'o@example.com' };
-  const s = { ...emptyState(), registrations: [{ userId: 'u', year: emptyState().year, status: 'confirmed', payment: 'verified', paymentAutoVerified: true, amount: 100, data: { role: 'pastor', name: 'X' } }] };
-  const back = applyAction(s, office, 'takeBackPayment', { userId: 'u' }).registrations[0];
-  assert.equal(back.payment, 'pending');
-  assert.throws(() => applyAction(s, { id: 'u', email: 'u@example.com' }, 'takeBackPayment', { userId: 'u' }), 'only the office');
+});
+test('2 Dec: members are told when their church and bishop are in different groups, their country differs, or their church is not on the list', async () => {
+  const { memberWarnings } = await import('../../src/registration/model.mjs');
+  const catalog = { organizations: ['United Denominations'], denominations: { 'United Denominations': ['Rose of Sharon', 'The Glorious Mega Church'] }, groups: { 'UD Europe': { organization: 'United Denominations', denominations: ['Rose of Sharon'] }, 'UD Ghana': { organization: 'United Denominations', denominations: ['The Glorious Mega Church'] } } };
+  const jude = { name: 'Jude Orraca-Tetteh', denomination: 'The Glorious Mega Church', organization: 'United Denominations', country: 'Ghana' };
+  const me = { role: 'pastor', organization: 'United Denominations', denomination: 'Rose of Sharon', country: 'United Kingdom' };
+  const w = memberWarnings(catalog, me, jude);
+  assert.equal(w.length, 2);
+  assert.match(w[0], /Rose of Sharon, is in UD Europe, but Jude Orraca-Tetteh is in UD Ghana/);
+  assert.match(w[1], /You are in United Kingdom, but Jude Orraca-Tetteh is in Ghana/);
+  assert.deepEqual(memberWarnings(catalog, { ...me, denomination: 'The Glorious Mega Church', country: 'Ghana' }, jude), [], 'all fits: nothing to say');
+  assert.match(memberWarnings(catalog, { ...me, denomination: 'Made Up Church' }, null)[0], /not on our list/);
 });

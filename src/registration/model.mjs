@@ -578,6 +578,24 @@ export function groupOf(catalog, person) {
 //  - a pastor whose denomination sits in a different group from their bishop's;
 //  - a bishop whose record carries a group other than the one the structure gives their denomination;
 //  - a denomination that is not in the structure at all.
+// Office, 2 Dec: the same checks, for the member themselves while they sign up and on their
+// account, so they can put it right: a church that is not on the list, a church in a
+// different group from their bishop's, or a country different from their bishop's.
+// bishop: the record of the bishop they chose (name, denomination, organization, group, country).
+export function memberWarnings(catalog, d, bishop = null) {
+  const out = [];
+  if (!d) return out;
+  if (d.denomination && d.organization && !denominationListed(catalog, d))
+    out.push(`Your church, “${d.denomination}”, is not on our list. Please choose it from the list; if it is missing, contact the office.`);
+  if (d.role === "pastor" && bishop?.name) {
+    const mine = groupOf(catalog, { ...d, group: "" }), theirs = groupOf(catalog, { ...bishop, group: "" }) || bishop.group;
+    if (d.denomination && mine && theirs && mine !== theirs)
+      out.push(`Your church, ${d.denomination}, is in ${mine}, but ${bishop.name} is in ${theirs}. Please check that you chose the right church and the right bishop.`);
+    if (d.country && bishop.country && normalName(d.country) !== normalName(bishop.country))
+      out.push(`You are in ${d.country}, but ${bishop.name} is in ${bishop.country}. If that is right, you can carry on; if not, please check your country or your bishop.`);
+  }
+  return out;
+}
 export function structureConflicts(catalog, people) {
   const bishops = new Map(people.filter((p) => p.role === "bishop").map((b) => [normalName(b.name), b]));
   const out = [];
@@ -1931,13 +1949,6 @@ export function applyAction(
     r.displayPhoto = payload.source;
     r.photoByOffice = true; // the office's own choice, kept until it changes it
     }
-  } else if (action === "takeBackPayment") {
-    // Office, 2 Dec: a receipt the site confirmed by itself is taken back for the office to check.
-    office();
-    const r = registration();
-    if (!r?.paymentAutoVerified || r.payment !== "verified") throw Error("Only a payment the site confirmed by itself can be taken back.");
-    r.payment = "pending"; r.paymentAutoVerified = false; r.paymentReviewedAt = "";
-    r.receiptProblems = ["Taken back by the office for checking."];
   } else if (action === "reviewPayment") {
     office();
     const r = registration();

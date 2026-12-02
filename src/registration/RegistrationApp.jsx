@@ -81,6 +81,7 @@ import {
   claimDeadline,
   claimDaysLeft,
   orderChoicesOf,
+  memberWarnings,
 } from "./model.mjs";
 import {
   currencyFor,
@@ -265,6 +266,16 @@ const stepper = (list, selected, setSelected) => {
 // A member keeps their own record current: everything except the date of
 // birth, with the same lists the sign-up form uses. Pastors can move to
 // another registered bishop; the match is re-run.
+// Office, 2 Dec: things in a member's own details that do not fit together, so they can fix them.
+function MemberWarnings({ items }) {
+  if (!items?.length) return null;
+  return <div className="reg-member-warnings reg-field wide" role="note"><b>Please check your details</b><ul>{items.map((t) => <li key={t}>{t}</li>)}</ul></div>;
+}
+// The record of the bishop someone chose (their church, group and country), from our list.
+const chosenBishopRecord = (state, bishopId, fallback) => {
+  const refs = overlayReferences(rosterFrom(state, people), state);
+  return refs.find((p) => p.id === bishopId && p.role === "bishop") || (fallback?.name ? refs.find((p) => p.role === "bishop" && normalName(p.name) === normalName(fallback.name)) || fallback : null);
+};
 function ProfileEditor({ current, state, actor, perform, onDone }) {
   const d = current.data;
   const site = useContext(OrganizationSiteContext);
@@ -285,9 +296,11 @@ function ProfileEditor({ current, state, actor, perform, onDone }) {
   const changedBishop = d.role === "pastor" && f.bishopId && f.bishopId !== d.bishopId;
   const denominations = catalog.denominations[f.organization] || [];
   const save = () => perform("update", { ...f, photoConfirmed: true }, "Your details were updated.").then((ok) => ok && onDone());
+  const warnings = memberWarnings(catalog, { ...d, ...f, role: d.role }, d.role === "pastor" ? chosenBishopRecord(state, f.bishopId || d.bishopId, bishops.find((b) => b.id === (f.bishopId || d.bishopId))) : null);
   return (
     <div className="reg-fields reg-office-form">
       <p className="reg-field wide reg-small">Your name, {d.name}, was set when you registered. If it is incorrect, please let the office know.</p>
+      <MemberWarnings items={warnings} />
       {/* Office, 27 Nov: members correct their own gender and date of birth. */}
       <Field label="Gender"><select value={f.gender} onChange={(e) => set("gender", e.target.value)}><option value="male">Male</option><option value="female">Female</option></select></Field>
       <Field label="Date of birth"><input type="date" min="1900-01-01" max={new Date(Date.now() - 86400000).toISOString().slice(0, 10)} value={f.dob} onChange={(e) => set("dob", e.target.value)} /></Field>
@@ -1945,6 +1958,7 @@ function Participant({
                       ? "Please speak to your bishop or the office about this change. Your registration and payment history are kept on file."
                       : `${current.payment === "verified" ? "Your payment has been received. " : ""}Your bishop and the office are reviewing your registration. Once it has been confirmed, your status will appear here.`}
             </p>
+            <MemberWarnings items={memberWarnings(catalogOf(state), current.data, current.data.role === "pastor" ? chosenBishopRecord(state, current.data.bishopId, bishop) : null)} />
             {current.status === "unclaimed" && current.data.role === "pastor" && claimDeadline(current) && (
               <p className="reg-deadline" role="note">
                 <b>Your bishop must confirm you by {claimWhen(current)}</b> ({claimLeft(current)}). Please speak to your bishop and ask them to sign in and confirm you. If you are not confirmed by then, your registration and account will be removed.
@@ -2479,6 +2493,7 @@ function RegistrationForm({
                     ? "Mother Nina Masuku is currently the available bishop for FLOW."
                     : "Type your bishop’s name and choose them from the list. Your bishop will be asked to confirm you."}>
                     <BishopSearch choices={registeredBishops} value={data.bishopId} onPick={pickBishop} />
+                    <MemberWarnings items={memberWarnings(catalogOf(state), data, data.role === "pastor" ? chosenBishopRecord(state, data.bishopId, chosenBishop) : null)} />
                   </Field>
                 )}
               </div>
@@ -4760,20 +4775,6 @@ function Payments({ records, perform, canEdit }) {
           Uploaded proof of payment will appear here for verification.
         </Empty>
       )}
-      {/* Office, 2 Dec: receipts the site confirmed by itself; any can be taken back to check. */}
-      {(() => {
-        const auto = filtered(records.filter((r) => r.payment === "verified" && r.paymentAutoVerified), filter);
-        return auto.length > 0 && <section className="reg-auto-payments">
-          <h2>Confirmed automatically <b>{auto.length}</b></h2>
-          <p className="reg-small">The amount and date on these receipts matched, and the transaction number was new. If one looks wrong, take it back: it returns to the list above for you to check.</p>
-          <div className="reg-queue">{auto.map((r) => <div className="reg-queue-row" key={r.userId}>
-            <Media path={r.data.photo} alt="" className="reg-avatar small" />
-            <div><h3>{r.data.name}</h3><p>{orgLabel(r.data.organization)} · transaction {r.transactionId}</p></div>
-            <b>${r.amount} USD</b>
-            <button type="button" className="reg-text" disabled={!canEdit} onClick={() => perform("takeBackPayment", { userId: r.userId }, `${r.data.name}'s payment is back in the list to check.`)}>Take back for checking</button>
-          </div>)}</div>
-        </section>;
-      })()}
       {selected && (
         <Dialog title="Verify payment" onClose={() => setSelectedId(null)}>
           <h3>
