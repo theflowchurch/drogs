@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { uniformGroup, uniformPrompt, UNIFORMS } from '../registration/uniforms.mjs';
-import { titleFor, recordTitle, overlayReferences, likelyRecords, applyAction, recordMoved, namesAlike } from '../registration/model.mjs';
+import { titleFor, recordTitle, overlayReferences, likelyRecords, faceCandidates, sameBishopRecords, applyAction, recordMoved, namesAlike } from '../registration/model.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { applySettings } from './settings.mjs';
 
@@ -60,6 +60,17 @@ export async function samePersonPhotos({ fetcher = fetch, key, a, b }) {
     await picture(a, 768), await picture(b, 768),
   ], { responseMimeType: 'application/json', temperature: 0 });
   return out.same === true || /"same"\s*:\s*true/.test(out.text || '');
+}
+
+// Which of several portraits (if any) shows the same person as the first photo (2 Dec):
+// one call for up to a dozen; returns the index or -1. A yes is then checked pairwise.
+export async function sameFaceAmong({ fetcher = fetch, key, a, others }) {
+  const parts = [{ text: `Photo A is a person. Photos 1 to ${others.length} are portraits of other people, taken at other times in other clothes. Is one of them clearly the same person as Photo A, with the same face? Answer only with JSON: {"match": the photo number, or 0 if none}.` },
+    { text: 'Photo A:' }, await picture(a, 512)];
+  for (let i = 0; i < others.length; i++) parts.push({ text: `Photo ${i + 1}:` }, await picture(others[i], 384));
+  const out = await answer(fetcher, key, CHECK_MODEL, parts, { responseMimeType: 'application/json', temperature: 0 });
+  const n = Number(out.match ?? (/"match"\s*:\s*(\d+)/.exec(out.text || '') || [])[1] ?? 0);
+  return Number.isInteger(n) && n >= 1 && n <= others.length ? n - 1 : -1;
 }
 
 // What the photo shows (one cheap Gemini call): man or woman, and whether the
@@ -169,18 +180,37 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
   const SYSTEM = { id: 'system', office: true };
   async function checkDuplicates(state, list) {
     let linked = 0, flagged = 0;
-    for (const r of state.registrations.filter((x) => x.year === state.year && x.status !== 'draft' && !x.data?.referenceId && x.duplicateCheckedFor !== `${x.data?.name}|${x.data?.bishopName || ''}`)) {
+    // v2 (2 Dec): everyone is looked at once more with the new ways of finding a changed name.
+    const checkedKey = (x) => `v2|${x.data?.name}|${x.data?.bishopName || ''}`;
+    for (const r of state.registrations.filter((x) => x.year === state.year && x.status !== 'draft' && !x.data?.referenceId && x.duplicateCheckedFor !== checkedKey(x))) {
       const found = likelyRecords(state, list, r).filter((p) => !(r.notSameAs || []).includes(p.id));
+      // Same first name or surname under the same bishop: compared by face only (2 Dec).
+      const faces = faceCandidates(state, list, r).filter((p) => !found.includes(p) && !(r.notSameAs || []).includes(p.id));
       let match = null;
-      if (found.length && config.geminiKey && r.data.photo) {
+      if ((found.length || faces.length) && config.geminiKey && r.data.photo) {
         const upload = await storage.bytes(r.data.photo).catch(() => null);
-        for (const p of found) {
+        for (const p of [...found, ...faces]) {
           if (!upload || !(p.image || p.photo)) continue;
           const ours = p.photo ? await storage.bytes(p.photo).catch(() => null) : await readFile(new URL(p.image, root)).catch(() => null);
           if (ours && await samePersonPhotos({ fetcher, key: config.geminiKey, a: ours, b: upload }).catch(() => false)) { match = p; break; }
         }
       }
       if (!match) match = clearMatch(found, r); // office, 22 Nov: one clear match is linked without the photo check
+      // Both names changed (2 Dec): search everyone under the same bishop by face; a match is for the office.
+      let faceOnly = null;
+      if (!match && config.geminiKey && r.data.photo) {
+        const upload = await storage.bytes(r.data.photo).catch(() => null);
+        const seen = new Set([...found, ...faces].map((p) => p.id));
+        const rest = sameBishopRecords(state, list, r).filter((p) => !seen.has(p.id) && !(r.notSameAs || []).includes(p.id));
+        for (let i = 0; upload && !faceOnly && i < rest.length; i += 12) {
+          const group = rest.slice(i, i + 12);
+          const bytes = await Promise.all(group.map((p) => (p.photo ? storage.bytes(p.photo) : readFile(new URL(p.image, root))).catch(() => null)));
+          const usable = group.filter((_, k) => bytes[k]), photos = bytes.filter(Boolean);
+          if (!photos.length) continue;
+          const k = await sameFaceAmong({ fetcher, key: config.geminiKey, a: upload, others: photos }).catch(() => -1);
+          if (k >= 0 && await samePersonPhotos({ fetcher, key: config.geminiKey, a: photos[k], b: upload }).catch(() => false)) faceOnly = usable[k];
+        }
+      }
       await transaction(pool, async (conn) => {
         const before = await readState(conn, true);
         const x = before.registrations.find((y) => y.userId === r.userId && y.year === r.year);
@@ -189,11 +219,12 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
         if (match) after = applyAction(before, SYSTEM, 'linkRecord', { userId: r.userId, referenceId: match.id }, undefined, list);
         else after = structuredClone(before);
         const y = after.registrations.find((z) => z.userId === r.userId && z.year === r.year);
-        y.duplicateCheckedFor = `${r.data.name}|${r.data.bishopName || ''}`;
-        if (!match && found.length) y.possibleRecord = found[0].id;
+        y.duplicateCheckedFor = checkedKey(r);
+        if (!match && (faceOnly || found.length)) y.possibleRecord = (faceOnly || found[0]).id;
+        if (faceOnly) y.possibleRecordBy = 'face';
         await persistState(conn, before, after);
       });
-      if (match) linked++; else if (found.length) flagged++;
+      if (match) linked++; else if (faceOnly || found.length) flagged++;
     }
     if (linked || flagged) console.log(`Possible duplicates: ${linked} linked, ${flagged} for the office`);
   }

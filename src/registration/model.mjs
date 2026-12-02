@@ -1143,10 +1143,42 @@ export function likelyRecords(state, references, r) {
   return references.filter((p) => {
     if (taken.has(p.id) || p.role !== r.data.role || normalName(p.organization) !== normalName(r.data.organization)) return false;
     const w = nameWords(p.name);
+    // Office, 2 Dec: someone whose name changed (marriage, a new surname) is still found by
+    // the same phone number or email, or by the same date of birth with one name the same.
+    if (sameContact(p, r.data)) return true;
+    if (sameBirthday(p, r.data) && (w[0] === first || w.at(-1) === last)) return true;
     if (!((w[0] === first && w.at(-1) === last) || namesAlike(p.name, r.data.name))) return false;
     if (r.data.role === "pastor" && bishop && p.bishop && !namesAlike(p.bishop, bishop)) return false;
     return true;
   });
+}
+const sameContact = (p, d) => Boolean((normalEmail(d.email) && normalEmail(p.email) === normalEmail(d.email)) || (d.phone && p.phone && samePhone(p.phone, d.phone)));
+const sameBirthday = (p, d) => Boolean(d.dob && p.dobKeys?.length && p.dobKeys.includes(`${Number(String(d.dob).slice(8, 10))}-${Number(String(d.dob).slice(5, 7))}-${String(d.dob).slice(2, 4)}`));
+// Office, 2 Dec: people who changed their name and signed up as new. Records with the
+// same first name or the same surname, under the same bishop (or in the same church), and
+// the same gender, are only compared by face; one is linked only if the faces match.
+// Office, 2 Dec: people who changed both first name and surname. Every record of the
+// same role and gender under the same bishop is searched by face; a match goes to the
+// office to confirm, since nothing in the names agrees.
+export function sameBishopRecords(state, references, r) {
+  if (!r?.data || r.data.referenceId || r.status === "draft" || !r.data.bishopName) return [];
+  const taken = new Set([...(state.registrations || []).filter((x) => x.userId !== r.userId).map((x) => x.data?.referenceId), ...(state.profiles || []).filter((p) => p.id !== r.userId).map((p) => p.referenceId)].filter(Boolean));
+  return references.filter((p) => !taken.has(p.id) && p.role === r.data.role && (p.image || p.photo) && p.bishop && namesAlike(p.bishop, r.data.bishopName)
+    && !(r.data.gender && p.gender && r.data.gender !== p.gender));
+}
+export function faceCandidates(state, references, r, limit = 8) {
+  if (!r?.data || r.data.referenceId || r.status === "draft") return [];
+  const words = nameWords(r.data.name), first = words[0], last = words.at(-1);
+  if (!first || !last) return [];
+  const taken = new Set([...(state.registrations || []).filter((x) => x.userId !== r.userId).map((x) => x.data?.referenceId), ...(state.profiles || []).filter((p) => p.id !== r.userId).map((p) => p.referenceId)].filter(Boolean));
+  const bishop = r.data.bishopName || "", church = normalName(r.data.denomination || "");
+  return references.filter((p) => {
+    if (taken.has(p.id) || p.role !== r.data.role || !(p.image || p.photo)) return false;
+    if (r.data.gender && p.gender && r.data.gender !== p.gender) return false;
+    const w = nameWords(p.name);
+    if (w[0] !== first && w.at(-1) !== last && !w.includes(first) && !w.includes(last)) return false;
+    return (bishop && p.bishop && namesAlike(p.bishop, bishop)) || (church && normalName(p.denomination || "") === church);
+  }).slice(0, limit);
 }
 // Office, 22 Nov: a bishop on our records is confirmed on signing up (and paying); a
 // new bishop (not on our records) is confirmed by the office or by one of the four

@@ -2935,10 +2935,10 @@ function OfficeTodo({ state, actor, onOpen, perform }) {
     </div>}
     {todo.possibleDuplicates.length > 0 && <div className="reg-todo-group reg-dupes">
       <h3>Possible duplicates <b>{todo.possibleDuplicates.length}</b></h3>
-      <p className="reg-small">These people registered as new, but we may already have them on our list under a fuller or slightly different name. Link keeps their new details and the photo we have.</p>
+      <p className="reg-small">These people registered as new, but we may already have them on our list under another name (a fuller name, or a name that has changed), found by the same phone, email, date of birth or face. Link keeps their new details, including their new name, and the photo we have.</p>
       <ul>{todo.possibleDuplicates.map((r) => { const ref = refById.get(r.possibleRecord); if (!ref) return null; return <li key={r.userId} className="reg-dupe">
         <span className="reg-dupe-pair">
-          <span><Portrait person={{ photo: r.data.photo, name: r.data.name }} /><b>{r.data.name}</b><small>Registered · {[r.data.city, r.data.country].filter(Boolean).join(", ")}</small></span>
+          <span><Portrait person={{ photo: r.data.photo, name: r.data.name }} /><b>{r.data.name}</b><small>Registered · {[r.data.city, r.data.country].filter(Boolean).join(", ")}</small>{r.possibleRecordBy === "face" && <small className="reg-dupe-why">Same face, different name</small>}</span>
           <span><Portrait person={ref} /><b>{ref.name}</b><small>On our list · {[ref.denomination, ref.city || ref.country].filter(Boolean).join(" · ")}</small></span>
         </span>
         {perform && <span className="reg-todo-actions">

@@ -226,3 +226,35 @@ test('30 Nov: someone on our list twice is counted once in Admin, and the duplic
   assert.ok(fixed.hidden.includes('Sd52fd988'));
   assert.equal(fixed.rosters[0].referenceId, 'PB21', "the bishop's list now names the record kept");
 });
+test('2 Dec: someone who changed their name is still found: same phone or email, same birthday and one name, or same first name or surname under the same bishop for a face check', async () => {
+  const { likelyRecords, faceCandidates, emptyState } = await import('../../src/registration/model.mjs');
+  const refs = [
+    { id: 'R1', role: 'pastor', name: 'Offeibea Adwoa Ketemefi', gender: 'female', organization: 'United Denominations', denomination: 'Jesus Is The Rock Church', bishop: 'John Ato Dickson', image: 'assets/portraits/R1.webp', phone: '+233 24 111 2222', email: 'offeibea@example.com', dobKeys: ['5-3-90'] },
+    { id: 'R2', role: 'pastor', name: 'Kwame Mensah', gender: 'male', organization: 'United Denominations', denomination: 'Jesus Is The Rock Church', bishop: 'John Ato Dickson', image: 'assets/portraits/R2.webp' },
+    { id: 'R3', role: 'pastor', name: 'Offeibea Owusu', gender: 'female', organization: 'United Denominations', denomination: 'Castle City Church', bishop: 'Someone Else', image: 'assets/portraits/R3.webp' },
+  ];
+  const s = emptyState();
+  const signup = (data) => ({ userId: 'n1', status: 'unclaimed', data: { role: 'pastor', organization: 'United Denominations', denomination: 'Jesus Is The Rock Church', bishopName: 'John Ato Dickson', gender: 'female', ...data } });
+  // Name changed: nothing alike by name, but the same phone or email.
+  assert.deepEqual(likelyRecords(s, refs, signup({ name: 'Offeibea Adwoa Agyei', phone: '0241112222' })).map((p) => p.id), ['R1']);
+  assert.deepEqual(likelyRecords(s, refs, signup({ name: 'Adwoa Agyei', email: 'Offeibea@example.com' })).map((p) => p.id), ['R1']);
+  // Same birthday and the same first name.
+  assert.deepEqual(likelyRecords(s, refs, signup({ name: 'Offeibea Agyei', dob: '1990-03-05' })).map((p) => p.id), ['R1']);
+  // No contact details: the same first name under the same bishop is compared by face; another bishop's Offeibea and a man are not.
+  assert.deepEqual(faceCandidates(s, refs, signup({ name: 'Offeibea Adwoa Agyei' })).map((p) => p.id), ['R1']);
+  // A record someone else already signed up on is not offered.
+  const taken = { ...s, registrations: [{ userId: 'other', data: { referenceId: 'R1' } }] };
+  assert.deepEqual(faceCandidates(taken, refs, signup({ name: 'Offeibea Adwoa Agyei' })), []);
+});
+test('2 Dec: both names changed: every record under the same bishop (same gender, not taken) is searched by face', async () => {
+  const { sameBishopRecords, emptyState } = await import('../../src/registration/model.mjs');
+  const refs = [
+    { id: 'A', role: 'pastor', name: 'Abena Mensah', gender: 'female', bishop: 'John Ato Dickson', image: 'a.webp' },
+    { id: 'B', role: 'pastor', name: 'Kofi Boateng', gender: 'male', bishop: 'John Ato Dickson', image: 'b.webp' },
+    { id: 'C', role: 'pastor', name: 'Ama Owusu', gender: 'female', bishop: 'Someone Else', image: 'c.webp' },
+    { id: 'D', role: 'pastor', name: 'Akua Asante', gender: 'female', bishop: 'John Ato Dickson', image: 'd.webp' },
+  ];
+  const s = { ...emptyState(), registrations: [{ userId: 'x', data: { referenceId: 'D' } }] };
+  const r = { userId: 'n', status: 'unclaimed', data: { name: 'Grace Kumi', role: 'pastor', gender: 'female', bishopName: 'John Ato Dickson' } };
+  assert.deepEqual(sameBishopRecords(s, refs, r).map((p) => p.id), ['A'], 'same bishop and gender; D is already signed up');
+});
