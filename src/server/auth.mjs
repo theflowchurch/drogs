@@ -119,8 +119,8 @@ export function createAuth({ pool, config, mailer }) {
       try {
         const name = brand || 'Kuriake Castle';
         await mailer.sendMail(brandedMail({ from: ownName ? fromAs(config.from, name) : config.from, to: email, subject: mode === 'reset' ? `Your ${name} password reset code` : `Your ${name} sign-in code`, brand, ownName,
-          text: `Your ${name} sign-in code is ${token}. It expires in 10 minutes.\n\n${ownName ? 'Enter it on the page where you asked for it.' : `Use it at ${origin}.`} If you did not request this code, you can ignore this email.`,
-          html: `<p style="margin:0 0 6px;color:#6a7283">Your sign-in code</p><p style="margin:0 0 18px;font:700 36px/1 -apple-system,Arial,sans-serif;letter-spacing:6px;color:#13324c">${token}</p><p style="margin:0 0 12px">It expires in 10 minutes. ${ownName ? 'Enter it on the page where you asked for it.' : `Use it at <a href="${origin}" style="color:#1e3a8a">${origin.replace(/^https?:\/\//, '')}</a>.`}</p><p style="margin:0;color:#6a7283;font-size:13px">If you did not request this code, you can ignore this email.</p>` }));
+          text: `Your ${name} sign-in code is ${token}. It expires in 10 minutes.\n\nEnter it on the page where you asked for it. If you did not request this code, you can ignore this email.`,
+          html: `<p style="margin:0 0 6px;color:#6a7283">Your sign-in code</p><p style="margin:0 0 18px;font:700 36px/1 -apple-system,Arial,sans-serif;letter-spacing:6px;color:#13324c">${token}</p><p style="margin:0 0 12px">It expires in 10 minutes. Enter it on the page where you asked for it.</p><p style="margin:0;color:#6a7283;font-size:13px">If you did not request this code, you can ignore this email.</p>` }));
       } catch (error) {
         console.error('sign-in code email failed:', error?.message || error);
         await pool.execute('DELETE FROM dr_otp WHERE email=? AND code_hash=?', [email, hash]);

@@ -63,19 +63,16 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     if (!address && bishopUser) { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [bishopUser]); address = u?.email || ''; }
     if (!address) return;
     const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    // The bishops' sign-in page (17 Nov wording from the office).
-    const signup = `${config.origin.replace(/drogs\.dagministry\.org/, 'kuriakecastle.org')}/orderofbishopsingoodstanding/signup/`;
-    const link = unregistered ? signup : `${signup}#signin`;
+    // Office, 2 Dec: no links or buttons in any email; people use the link they were given.
     const who = `${pastor.title || 'Pastor'} ${pastor.name}`.trim();
     const where = [pastor.city, pastor.country].filter(Boolean).join(', ');
     const dear = `${bishopTitle} ${String(bishopName).trim().split(/\s+/)[0] || ''}`.trim();
-    const button = unregistered ? 'Register to Review Request' : 'Sign In to Review Request';
     const intro = `${who}${where ? `, based in ${where},` : ''} has registered on Kuriake Castle and identified you as their supervising bishop.`;
-    const ask = unregistered ? 'Please register as a bishop on Kuriake Castle to review and confirm whether this pastor is under your oversight.' : 'Please sign in to your Kuriake Castle account to review and confirm whether this pastor is under your oversight.';
+    const ask = unregistered ? 'Please register as a bishop on Kuriake Castle, using the link you were given, to review and confirm whether this pastor is under your oversight.' : 'Please sign in to your Kuriake Castle account to review and confirm whether this pastor is under your oversight.';
     const choose = 'If you recognise this pastor, select Confirm Pastor. If the pastor is not under your oversight, select Not My Pastor.';
     await mailer.sendMail(brandedMail({ from: config.from, to: address, subject: `${who} has registered under you`,
-      text: `Dear ${dear},\n\n${intro}\n\n${ask}\n\n${button}: ${link}\n\n${choose}\n\nThank you for helping us maintain accurate pastoral records.\n\nKuriake Castle`,
-      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px"><b>${esc(who)}</b>${where ? `, based in ${esc(where)},` : ''} has registered on Kuriake Castle and identified you as their supervising bishop.</p><p style="margin:0 0 18px">${esc(ask)}</p><p style="margin:0 0 18px"><a href="${link}" style="background:#13324c;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700">${button} →</a></p><p style="margin:0 0 12px">If you recognise this pastor, select <b>Confirm Pastor</b>. If the pastor is not under your oversight, select <b>Not My Pastor</b>.</p><p style="margin:0 0 12px">Thank you for helping us maintain accurate pastoral records.</p><p style="margin:0">Kuriake Castle</p>` }));
+      text: `Dear ${dear},\n\n${intro}\n\n${ask}\n\n${choose}\n\nThank you for helping us maintain accurate pastoral records.\n\nKuriake Castle`,
+      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px"><b>${esc(who)}</b>${where ? `, based in ${esc(where)},` : ''} has registered on Kuriake Castle and identified you as their supervising bishop.</p><p style="margin:0 0 18px">${esc(ask)}</p><p style="margin:0 0 12px">If you recognise this pastor, select <b>Confirm Pastor</b>. If the pastor is not under your oversight, select <b>Not My Pastor</b>.</p><p style="margin:0 0 12px">Thank you for helping us maintain accurate pastoral records.</p><p style="margin:0">Kuriake Castle</p>` }));
   }
 
   // Office, 22 Nov: a new bishop (not on our records) has signed up. The office and
@@ -84,10 +81,9 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const who = `${bishop.name}`.trim();
     const church = [bishop.denomination, [bishop.city, bishop.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
-    const link = `${config.origin.replace(/drogs\.dagministry\.org/, 'kuriakecastle.org')}/orderofbishopsingoodstanding/signup/#signin`;
     const send = (to, dear) => mailer.sendMail(brandedMail({ from: config.from, to, subject: `New bishop to confirm: ${who}`,
-      text: `Dear ${dear},\n\n${who}${church ? ` (${church})` : ''} has registered on Kuriake Castle as a bishop. They are not on our records yet, so they need to be confirmed.\n\nSign in to review and confirm them: ${link}\n\nIf they are not a bishop, select Not a bishop and give the reason.\n\nKuriake Castle`,
-      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px"><b>${esc(who)}</b>${church ? ` (${esc(church)})` : ''} has registered on Kuriake Castle as a bishop. They are not on our records yet, so they need to be confirmed.</p><p style="margin:0 0 18px"><a href="${esc(link)}" style="display:inline-block;background:#13324c;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700">Sign In to Review</a></p><p style="margin:0">If they are not a bishop, select <b>Not a bishop</b> and give the reason.</p>` }))
+      text: `Dear ${dear},\n\n${who}${church ? ` (${church})` : ''} has registered on Kuriake Castle as a bishop. They are not on our records yet, so they need to be confirmed.\n\nPlease sign in to Kuriake Castle to review and confirm them.\n\nIf they are not a bishop, select Not a bishop and give the reason.\n\nKuriake Castle`,
+      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px"><b>${esc(who)}</b>${church ? ` (${esc(church)})` : ''} has registered on Kuriake Castle as a bishop. They are not on our records yet, so they need to be confirmed.</p><p style="margin:0 0 18px">Please sign in to Kuriake Castle to review and confirm them.</p><p style="margin:0">If they are not a bishop, select <b>Not a bishop</b> and give the reason.</p>` }))
       .catch(error => logger.error?.('new-bishop email failed:', error?.message || error));
     await send(config.admins.join(','), 'Office');
     for (const a of archbishops) if (a.email) await send(a.email, `Archbishop ${String(a.name).trim().split(/\s+/)[0] || ''}`.trim());
@@ -106,9 +102,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
   // they paid by receipt and the office has confirmed it (Paystack is instant).
   function standingMail(state, r, to) {
     const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const site = config.origin.replace(/drogs\.dagministry\.org/, 'kuriakecastle.org');
     const pastor = r.data.role !== 'bishop';
-    const link = `${site}/${pastor ? 'orderofpastorsingoodstanding' : 'orderofbishopsingoodstanding'}/signup/#signin`;
     const dear = `${titleFor(r.data)} ${String(r.data.name || '').trim().split(/\s+/)[0] || ''}`.trim();
     const bishop = pastor ? titledBishop(state, r) : '';
     const first = pastor
@@ -116,8 +110,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       : 'The office has checked your receipt and confirmed your payment.';
     const second = `You are now in good standing for ${state.year} and appear on the Roll of Good Standing.`;
     return brandedMail({ from: config.from, to, subject: `You are now in good standing for ${state.year}`,
-      text: `Dear ${dear},\n\n${first}\n\n${second}\n\nView my profile: ${link}\n\nThank you for your commitment.\n\nKuriake Castle`,
-      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(first)}</p><p style="margin:0 0 18px;padding:12px 14px;background:#ecf7ef;border:1px solid #9fd3ad;border-radius:8px;color:#14532d"><b>${esc(second)}</b></p><p style="margin:0 0 18px"><a href="${link}" style="background:#13324c;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700">View my profile →</a></p><p style="margin:0 0 12px">Thank you for your commitment.</p><p style="margin:0">Kuriake Castle</p>` });
+      text: `Dear ${dear},\n\n${first}\n\n${second}\n\nThank you for your commitment.\n\nKuriake Castle`,
+      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(first)}</p><p style="margin:0 0 18px;padding:12px 14px;background:#ecf7ef;border:1px solid #9fd3ad;border-radius:8px;color:#14532d"><b>${esc(second)}</b></p><p style="margin:0 0 12px">Thank you for your commitment.</p><p style="margin:0">Kuriake Castle</p>` });
   }
   // Who has just come into good standing and should be told (once a year each).
   function newlyStanding(before, after) {
@@ -144,18 +138,15 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     // TEST (office, 21 Nov): a test account's deadline is 30 minutes, so the time is given too, in GMT.
     const when = iso => test ? `${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} GMT on ${longDay(iso)}` : longDay(iso); // times in GMT (office, 22 Nov)
     const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const site = config.origin.replace(/drogs\.dagministry\.org/, 'kuriakecastle.org');
-    const signin = `${site}/orderofpastorsingoodstanding/signup/#signin`, signup = `${site}/orderofpastorsingoodstanding/signup/`;
     const dear = `${title || 'Pastor'} ${String(name || '').trim().split(/\s+/)[0] || ''}`.trim();
     const byBishop = bishop ? `your bishop, ${bishop},` : 'your bishop';
-    const button = (href, label) => `<p style="margin:0 0 18px"><a href="${href}" style="background:#13324c;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700">${label} →</a></p>`;
     if (kind === 'reminder') {
       const lines = [`Your registration on Kuriake Castle is still waiting for ${byBishop} to confirm you.`,
         `Your bishop must confirm you by ${when(deadline)}. If you are not confirmed by then, your registration and account will be removed.`,
         'Please speak to your bishop and ask them to sign in to Kuriake Castle and confirm you. If you named the wrong bishop, sign in and change your bishop on your profile.'];
       return brandedMail({ from: config.from, to, subject: `Reminder: your bishop must confirm you by ${when(deadline)}`,
-        text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nView my registration: ${signin}\n\nKuriake Castle`,
-        html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#fff7e6;border:1px solid #f1c56b;border-radius:8px;color:#5c3d00"><b>Your bishop must confirm you by ${esc(when(deadline))}.</b> If you are not confirmed by then, your registration and account will be removed.</p><p style="margin:0 0 18px">${esc(lines[2])}</p>${button(signin, 'View my registration')}<p style="margin:0">Kuriake Castle</p>` });
+        text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nKuriake Castle`,
+        html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#fff7e6;border:1px solid #f1c56b;border-radius:8px;color:#5c3d00"><b>Your bishop must confirm you by ${esc(when(deadline))}.</b> If you are not confirmed by then, your registration and account will be removed.</p><p style="margin:0 0 18px">${esc(lines[2])}</p><p style="margin:0">Kuriake Castle</p>` });
     }
     // Office, 2 Dec: bishops have two weeks again; every pastor still waiting is told their new date.
     if (kind === 'extended') {
@@ -163,14 +154,14 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         `Good news: bishops now have two weeks to confirm their pastors, so your bishop has until ${when(deadline)} to confirm you.`,
         'Please speak to your bishop and ask them to sign in to Kuriake Castle and confirm you. If you named the wrong bishop, sign in and change your bishop on your profile.'];
       return brandedMail({ from: config.from, to, subject: `More time: your bishop now has until ${when(deadline)} to confirm you`,
-        text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nView my registration: ${signin}\n\nKuriake Castle`,
-        html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#ecfdf3;border:1px solid #9bd8b4;border-radius:8px;color:#14532d"><b>Your bishop now has until ${esc(when(deadline))} to confirm you.</b> Bishops have two weeks to confirm their pastors.</p><p style="margin:0 0 18px">${esc(lines[2])}</p>${button(signin, 'View my registration')}<p style="margin:0">Kuriake Castle</p>` });
+        text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nKuriake Castle`,
+        html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#ecfdf3;border:1px solid #9bd8b4;border-radius:8px;color:#14532d"><b>Your bishop now has until ${esc(when(deadline))} to confirm you.</b> Bishops have two weeks to confirm their pastors.</p><p style="margin:0 0 18px">${esc(lines[2])}</p><p style="margin:0">Kuriake Castle</p>` });
     }
     const lines = [`Your registration on Kuriake Castle was not confirmed by ${byBishop} within ${test ? '30 minutes' : 'two weeks'}, so your registration and account have been removed.`,
       'If you are still a pastor under this bishop, or under another bishop, please speak to them first and then create a new account and register again.'];
     return brandedMail({ from: config.from, to, subject: 'Your Kuriake Castle account has been removed',
-      text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nRegister again: ${signup}\n\nIf you think this is a mistake, please contact the office.\n\nKuriake Castle`,
-      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 18px">${esc(lines[1])}</p>${button(signup, 'Register again')}<p style="margin:0 0 12px">If you think this is a mistake, please contact the office.</p><p style="margin:0">Kuriake Castle</p>` });
+      text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nIf you think this is a mistake, please contact the office.\n\nKuriake Castle`,
+      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 18px">${esc(lines[1])}</p><p style="margin:0 0 12px">If you think this is a mistake, please contact the office.</p><p style="margin:0">Kuriake Castle</p>` });
   }
   // A code, or the office's test, goes out at once or fails with the reason; never kept back (29 Nov).
   const sendNow = message => mailer.sendMail(message, { now: true });
@@ -696,7 +687,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           const photoText = photoIssue ? `Photo Requirement\nThe photo submitted does not meet the official attire requirements. As a ${role}, please upload a new photo that meets the following requirements:\n${requirements.map(r => `* ${r}`).join('\n')}\n\n` : '';
           const othersText = others.length ? `${photoIssue ? 'Other Updates' : 'Updates Needed'}\n${others.map(r => `* ${r}`).join('\n')}\n\n` : '';
           const closing = resubmit
-            ? `Please sign in at ${url.origin}/signup/ using the same email address you registered with, go to My Profile, make the update${reasons.length > 1 ? 's' : ''}, and submit your registration again.\n\nOnce the update has been submitted, your registration will be reviewed for confirmation.`
+            ? `Please sign in to Kuriake Castle using the same email address you registered with, go to My Profile, make the update${reasons.length > 1 ? 's' : ''}, and submit your registration again.\n\nOnce the update has been submitted, your registration will be reviewed for confirmation.`
             : 'If you believe this decision is a mistake, reply to this email or use “Any issues?” on the site.';
           const text = `Dear ${reviewed.data.name},\n\n${intro}\n\n${photoText}${othersText}${closing}\n\nBlessings,\nKuriake Castle Office`;
           const html = `<div style="font:15px/1.6 system-ui,-apple-system,sans-serif;color:#172139;max-width:560px">
@@ -704,7 +695,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
 <p>${esc(intro)}</p>
 ${photoIssue ? `<p><b>Photo Requirement</b><br>The photo submitted does not meet the official attire requirements. As a ${role}, please upload a new photo that meets the following requirements:</p><ul>${requirements.map(r => `<li>${esc(r)}</li>`).join('')}</ul>${comparison}` : ''}
 ${others.length ? `<p><b>${photoIssue ? 'Other Updates' : 'Updates Needed'}</b></p><ul>${others.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
-<p>${esc(closing).replace(/(https?:\/\/\S+?)(\s|$)/, '<a href="$1">$1</a>$2').replace(/\n\n/g, '</p><p>')}</p>
+<p>${esc(closing).replace(/\n\n/g, '</p><p>')}</p>
 <p>Blessings,<br>Kuriake Castle Office</p></div>`;
           mailer.sendMail(brandedMail({ from: config.from, to: reviewed.data.email,
             subject: resubmit ? `Action required: your ${role} registration is not confirmed yet` : `Your Kuriake Castle ${role} registration was not approved`,
