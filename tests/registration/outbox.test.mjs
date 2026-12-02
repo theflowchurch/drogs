@@ -48,11 +48,11 @@ test('29 Nov: a pastor is not removed while their reminder waits for the email l
   const day = 86400000, start = Date.parse('2026-11-01T00:00:00Z');
   const r = { userId: 'p', year: 2026, status: 'unclaimed', submittedAt: new Date(start).toISOString(), data: { role: 'pastor' } };
   const state = (x) => ({ year: 2026, registrations: [{ ...r, ...x }] });
-  const at = start + 8 * day;
-  assert.equal(claimDeadlines(state({}), at).expire.length, 1, 'as before: removed after a week');
-  assert.equal(claimDeadlines(state({ claimReminderQueuedAt: new Date(start + 4 * day).toISOString() }), at).expire.length, 0, 'reminder still waiting');
-  assert.equal(claimDeadlines(state({ claimReminderQueuedAt: new Date(start + 4 * day).toISOString() }), start + 4.5 * day).remind.length, 0, 'not queued twice');
-  const late = { claimReminderQueuedAt: new Date(start + 4 * day).toISOString(), claimReminderAt: new Date(at - day / 2).toISOString() };
+  const at = start + 15 * day;
+  assert.equal(claimDeadlines(state({}), at).expire.length, 1, 'as before: removed after two weeks');
+  assert.equal(claimDeadlines(state({ claimReminderQueuedAt: new Date(start + 7 * day).toISOString() }), at).expire.length, 0, 'reminder still waiting');
+  assert.equal(claimDeadlines(state({ claimReminderQueuedAt: new Date(start + 7 * day).toISOString() }), start + 7.5 * day).remind.length, 0, 'not queued twice');
+  const late = { claimReminderQueuedAt: new Date(start + 7 * day).toISOString(), claimReminderAt: new Date(at - day / 2).toISOString() };
   assert.equal(claimDeadlines(state(late), at).expire.length, 0, 'a day after a late reminder');
   assert.equal(claimDeadlines(state(late), at + day).expire.length, 1);
 });

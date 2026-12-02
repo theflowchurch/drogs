@@ -1104,10 +1104,10 @@ export function bishopKeyed(state, key) {
 // waiting for approval, and receipts from money transfer apps to check (Paystack
 // payments confirm themselves). Works on the state the person can see.
 // The bishop's deadline (office, 19 Nov): a pastor waiting for their bishop has
-// one week from submitting (office, 26 Nov; it was two weeks). After four days they are
-// reminded by email to speak to their bishop; when the week passes, the registration and
-// account are removed.
-export const CLAIM_DAYS = 7, CLAIM_REMINDER_DAYS = 4;
+// two weeks from submitting (office, 2 Dec: back to two weeks because emails were delayed;
+// one week from 26 Nov). After one week they are reminded by email to speak to their
+// bishop; when the two weeks pass, the registration and account are removed.
+export const CLAIM_DAYS = 14, CLAIM_REMINDER_DAYS = 7;
 const DAY_MS = 86400000;
 // TEST (office, 21 Nov): a test account's bishop has 30 minutes, with a reminder after 15.
 export const TEST_CLAIM_MS = 30 * 60000, TEST_REMINDER_MS = 15 * 60000;

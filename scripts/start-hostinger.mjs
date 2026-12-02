@@ -91,6 +91,8 @@ dueChanges.unref();
 // Waiting emails: tried every five minutes; a reached daily limit is tried again hourly.
 const waitingMail = setInterval(() => outbox.flush().catch(error => console.error('Sending waiting emails failed:', error?.message || error)), 300000);
 waitingMail.unref();
+// Straight after a restart (a publish, or the sending plan upgraded): try the waiting emails at once.
+setTimeout(() => outbox.flush().catch(error => console.error('Sending waiting emails failed:', error?.message || error)), 30000).unref();
 setTimeout(() => api.sweepDeadlines().catch(error => console.error('Bishop deadline check failed:', error?.message || error)), 60000).unref();
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
   clearInterval(cleanup); clearInterval(deadlines); clearInterval(photos); clearInterval(dueChanges); clearInterval(waitingMail);
