@@ -184,6 +184,10 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
     const checkedKey = (x) => `v2|${x.data?.name}|${x.data?.bishopName || ''}`;
     for (const r of state.registrations.filter((x) => x.year === state.year && x.status !== 'draft' && !x.data?.referenceId && x.duplicateCheckedFor !== checkedKey(x))) {
       const found = likelyRecords(state, list, r).filter((p) => !(r.notSameAs || []).includes(p.id));
+      // A face check that could not run (Gemini refused, e.g. billing, 2 Dec) is not a "no":
+      // the person is not marked as checked, so they are looked at again next time.
+      let broken = false;
+      const tried = (promise, fallback) => promise.catch((error) => { broken = true; logger.error('Duplicate face check failed:', error?.message || error); return fallback; });
       // Same first name or surname under the same bishop: compared by face only (2 Dec).
       const faces = faceCandidates(state, list, r).filter((p) => !found.includes(p) && !(r.notSameAs || []).includes(p.id));
       let match = null;
@@ -192,25 +196,26 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
         for (const p of [...found, ...faces]) {
           if (!upload || !(p.image || p.photo)) continue;
           const ours = p.photo ? await storage.bytes(p.photo).catch(() => null) : await readFile(new URL(p.image, root)).catch(() => null);
-          if (ours && await samePersonPhotos({ fetcher, key: config.geminiKey, a: ours, b: upload }).catch(() => false)) { match = p; break; }
+          if (ours && await tried(samePersonPhotos({ fetcher, key: config.geminiKey, a: ours, b: upload }), false)) { match = p; break; }
         }
       }
-      if (!match) match = clearMatch(found, r); // office, 22 Nov: one clear match is linked without the photo check
+      if (!match && !broken) match = clearMatch(found, r); // office, 22 Nov: one clear match is linked without the photo check
       // Both names changed (2 Dec): search everyone under the same bishop by face; a match is for the office.
       let faceOnly = null;
-      if (!match && config.geminiKey && r.data.photo) {
+      if (!match && !broken && config.geminiKey && r.data.photo) {
         const upload = await storage.bytes(r.data.photo).catch(() => null);
         const seen = new Set([...found, ...faces].map((p) => p.id));
         const rest = sameBishopRecords(state, list, r).filter((p) => !seen.has(p.id) && !(r.notSameAs || []).includes(p.id));
-        for (let i = 0; upload && !faceOnly && i < rest.length; i += 12) {
+        for (let i = 0; upload && !faceOnly && !broken && i < rest.length; i += 12) {
           const group = rest.slice(i, i + 12);
           const bytes = await Promise.all(group.map((p) => (p.photo ? storage.bytes(p.photo) : readFile(new URL(p.image, root))).catch(() => null)));
           const usable = group.filter((_, k) => bytes[k]), photos = bytes.filter(Boolean);
           if (!photos.length) continue;
-          const k = await sameFaceAmong({ fetcher, key: config.geminiKey, a: upload, others: photos }).catch(() => -1);
-          if (k >= 0 && await samePersonPhotos({ fetcher, key: config.geminiKey, a: photos[k], b: upload }).catch(() => false)) faceOnly = usable[k];
+          const k = await tried(sameFaceAmong({ fetcher, key: config.geminiKey, a: upload, others: photos }), -1);
+          if (k >= 0 && await tried(samePersonPhotos({ fetcher, key: config.geminiKey, a: photos[k], b: upload }), false)) faceOnly = usable[k];
         }
       }
+      if (broken && !match) break; // Gemini is refusing: stop here and try everyone again at the next sweep
       await transaction(pool, async (conn) => {
         const before = await readState(conn, true);
         const x = before.registrations.find((y) => y.userId === r.userId && y.year === r.year);
