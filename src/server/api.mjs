@@ -129,6 +129,9 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     }
   }
   handle.standingMail = standingMail;
+  handle.deadlineMail = (...a) => deadlineMail(...a); // for tests and previews
+  handle.notifyBishop = (...a) => notifyBishop(...a);
+  handle.notifyNewBishop = (...a) => notifyNewBishop(...a);
 
   // The bishop's deadline (office, 19 Nov; two weeks again from 2 Dec). Run by the server:
   // after a week the waiting pastor is reminded to speak to their bishop; when the two

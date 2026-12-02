@@ -83,6 +83,12 @@ export function createAuth({ pool, config, mailer }) {
     const [[known]] = await pool.execute('SELECT u.id FROM dr_users u WHERE u.email=? AND (EXISTS (SELECT 1 FROM dr_profiles p WHERE p.id=u.id) OR EXISTS (SELECT 1 FROM dr_registrations r WHERE r.user_id=u.id))', [email]);
     return Boolean(known);
   }
+  // Office, 2 Dec: signing in to Admin is not having an account. An email counts as having
+  // one only once someone created it with a password, or registered with it.
+  async function hasAccount(email) {
+    const [[row]] = await pool.execute('SELECT u.id FROM dr_users u WHERE u.email=? AND EXISTS (SELECT 1 FROM dr_passwords p WHERE p.user_id=u.id)', [email]);
+    return Boolean(row) || isMember(email);
+  }
   async function requireMember(email) {
     if (!(await isMember(email))) throw new HttpError(404, 'Sorry, this email is not recognised. Only registered bishops and pastors can sign in.');
   }
@@ -104,8 +110,7 @@ export function createAuth({ pool, config, mailer }) {
     async requestCode(email, origin = config.origin, mode = 'signup', brand = '', ownName = false) {
       if (mode === 'office' && !config.admins.includes(email)) throw new HttpError(403, 'This email does not have access to this site.');
       if (mode === 'reset') {
-        const [[known]] = await pool.execute('SELECT id FROM dr_users WHERE email=?', [email]);
-        if (!known) throw new HttpError(404, 'Sorry, this email is not recognised. Please create an account.');
+        if (!(await hasAccount(email))) throw new HttpError(404, 'Sorry, this email is not recognised. Please create an account.');
       } else mode = await effectiveMode(email, mode);
       if (mode === 'signin') await requireMember(email);
       // One code a minute per address: the second click within a minute is told why, not "too many attempts".
@@ -186,9 +191,12 @@ export function createAuth({ pool, config, mailer }) {
       const hash = await hashPassword(password);
       return transaction(pool, async conn => {
         const [[existing]] = await conn.execute('SELECT u.id,p.user_id AS has FROM dr_users u LEFT JOIN dr_passwords p ON p.user_id=u.id WHERE u.email=? FOR UPDATE', [email]);
-        if (existing) throw new HttpError(409, existing.has ? 'This email already has an account. Please sign in.' : 'This email is already registered. Use “Forgot password?” on Sign in to create your password.');
-        const user = { id: randomUUID(), email }, now = Date.now();
-        await conn.execute('INSERT INTO dr_users (id,email) VALUES (?,?)', [user.id, email]);
+        const [[member]] = existing ? await conn.execute('SELECT 1 AS yes FROM dr_profiles WHERE id=? UNION SELECT 1 FROM dr_registrations WHERE user_id=? LIMIT 1', [existing.id, existing.id]) : [[null]];
+        if (existing?.has) throw new HttpError(409, 'This email already has an account. Please sign in.');
+        if (member) throw new HttpError(409, 'This email is already registered. Use “Forgot password?” on Sign in to create your password.');
+        // Only an Admin sign-in made this email known (2 Dec): that is no account, so this creates it.
+        const user = { id: existing?.id || randomUUID(), email }, now = Date.now();
+        if (!existing) await conn.execute('INSERT INTO dr_users (id,email) VALUES (?,?)', [user.id, email]);
         await conn.execute('INSERT INTO dr_passwords (user_id,password_hash,updated_at) VALUES (?,?,?)', [user.id, hash, now]);
         await conn.execute('INSERT INTO dr_account_activity (user_id,signed_up_at,last_login_at,login_count) VALUES (?,?,?,1) ON DUPLICATE KEY UPDATE last_login_at=VALUES(last_login_at),login_count=login_count+1', [user.id, now, now]);
         await conn.execute('INSERT INTO dr_logins (user_id,logged_in_at) VALUES (?,?)', [user.id, now]);
@@ -200,7 +208,7 @@ export function createAuth({ pool, config, mailer }) {
       await rateLimit(pool, config, 'login-global', 2000, 3600000);
       const [[row]] = await pool.execute('SELECT u.id,u.email,p.password_hash FROM dr_users u LEFT JOIN dr_passwords p ON p.user_id=u.id WHERE u.email=?', [email]);
       // No account at all, or an account from before passwords (19 Nov): say what to do next.
-      if (!row) throw new HttpError(401, 'We could not find an account for this email. Check the address, or create an account.');
+      if (!row || (!row.password_hash && !(await isMember(email)))) throw new HttpError(401, 'We could not find an account for this email. Check the address, or create an account.');
       if (!row.password_hash) throw new HttpError(401, 'You have not set a password yet. Use “Forgot password?” to create one.');
       // Five wrong passwords in a row lock the password until it is reset (17 Nov).
       const LOCKED = 'You have entered the wrong password 5 times. For your security, please reset your password using “Forgot password?”.';
