@@ -294,6 +294,16 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   { id: 'daniel-acheampong-one-record-2026-11-30', retire: [{ id: 'Sd52fd988', into: 'PB21' }] },
   // Office, 2 Dec: five pastors signed up as new under a changed name; the office confirmed
   // from the photos that each is the person on our list. Their sign-up joins their record.
+  // Office, 2 Dec: Bishop Sompa Osei moves to Makarios City Church. His pastors in The
+  // Machaneh Church International move to Bishop Kwabena Asare Asamoa (UD Ghana Central's
+  // chairman), keeping their confirmation; those in Makarios City Church stay with him.
+  // Laurina N Sneh (Machaneh, under Bishop Pazzy) moves to Bishop Kwabena too.
+  { id: 'sompa-makarios-2026-12-02', setFields: [{ id: 'BO21', fields: { denomination: 'Makarios City Church' } }],
+    moveToBishop: { to: 'B116',
+      records: ['P636', 'P3678', 'S8ddb3c77', 'P1910', 'S2e0cdab5', 'PNe7868a070eb6', 'P3742', 'S6f160c18', 'S4ebdb99a', 'P1005', 'P671', 'P2796', 'S59172d00', 'P83'],
+      users: ['4f1e35ae-7865-40e0-bf15-53b96daee12d', '6a2b1757-1031-4566-8931-9312b03bfe62', '5b4857cd-b9a8-4920-9d7f-a49ff93da2ef', 'a199bb27-c067-4d9c-a962-1a5ada92de23',
+        '4a926865-1a98-4b1b-bcb3-cb66d377f923', '367a684d-85cd-47f0-a621-bd2af6fafc04', '378b6ecf-657a-4dde-81ab-51846fc273b5', 'd51f5a63-e92e-43e9-a612-90358e7f0294',
+        '5a0e2ef0-6c55-4bd0-85ee-22a157b7bff0', '302994ec-4e2e-4b14-961c-8d9aa5605b45', '70eec9f6-b13a-4609-80c5-3fc261ee640f', '001ea4c6-bbc1-4472-8ad0-315c532ea746'] } },
   { id: 'name-changes-linked-2026-12-02', link: [
     { userId: 'decffd59-7e91-4c39-a341-54e0b6a1a422', referenceId: 'P3316' }, // Nora-M. Osei-Bonsu = Nora Mercy Osei-Bonsu
     { userId: 'b1f64bfb-049f-4113-9e27-371e6f791d2f', referenceId: 'P3379' }, // Godfried Osei-Boakye = Osei-Boakye Godfred
@@ -383,6 +393,20 @@ export function syncRoll(state, people, version) {
       next.overrides[p.id] = { ...o, ...place, _officeFields: [...new Set([...(o._officeFields || []), 'city', 'country'])] };
     }
     next.registrations = (next.registrations || []).map(r => r.data?.organization === 'FLOW' ? { ...r, data: { ...r.data, ...place } } : r);
+  }
+  // Pastors moved to another bishop by the office (2 Dec): their records, their sign-ups and
+  // the bishops' lists, so they stay confirmed under the new bishop.
+  for (const fix of fixes) if (fix.moveToBishop) {
+    const { to, records = [], users = [] } = fix.moveToBishop;
+    const toRef = [...people, ...(next.extraReferences || [])].find((p) => p.id === to);
+    if (!toRef) continue;
+    const toName = next.overrides[to]?.name || toRef.name, parts = toName.trim().split(/\s+/);
+    const toAccount = (next.profiles || []).find((p) => p.referenceId === to)?.id;
+    const recs = new Set(records.filter((id) => ids.has(id)));
+    for (const id of recs) { const o = next.overrides[id] || {}; next.overrides[id] = { ...o, bishop: toName, _officeFields: [...new Set([...(o._officeFields || []), 'bishop'])] }; }
+    const moved = new Set([...users, ...(next.registrations || []).filter((r) => recs.has(r.data?.referenceId)).map((r) => r.userId), ...(next.profiles || []).filter((p) => recs.has(p.referenceId)).map((p) => p.id)]);
+    next.registrations = (next.registrations || []).map((r) => moved.has(r.userId) && r.data?.role === 'pastor' ? { ...r, data: { ...r.data, bishopId: to, bishopFirstName: parts.slice(0, -1).join(' '), bishopLastName: parts.at(-1) } } : r);
+    if (toAccount) next.rosters = (next.rosters || []).map((x) => x.status === 'active' && (moved.has(x.pastorId) || recs.has(x.referenceId)) ? { ...x, bishopId: toAccount } : x);
   }
   for (const fix of fixes) for (const { id, into } of fix.retire || []) {
     if (!ids.has(id) || !ids.has(into)) continue;

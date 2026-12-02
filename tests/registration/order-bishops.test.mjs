@@ -314,3 +314,27 @@ test('2 Dec: members are told when their church and bishop are in different grou
   assert.deepEqual(memberWarnings(catalog, { ...me, denomination: 'The Glorious Mega Church', country: 'Ghana' }, jude), [], 'all fits: nothing to say');
   assert.match(memberWarnings(catalog, { ...me, denomination: 'Made Up Church' }, null)[0], /not on our list/);
 });
+test('2 Dec: pastors moved to another bishop by the office stay confirmed under the new bishop', async () => {
+  const { emptyState, syncRoll, overlayReferences } = await import('../../src/registration/model.mjs');
+  const refs = [
+    { id: 'BO21', role: 'bishop', name: 'Sompa Osei', organization: 'United Denominations', denomination: 'The Machaneh Church International' },
+    { id: 'B116', role: 'bishop', name: 'Kwabena Asare Asamoa', organization: 'United Denominations', denomination: 'The Machaneh Church International' },
+    { id: 'P671', role: 'pastor', name: 'Christian Donkor', organization: 'United Denominations', denomination: 'The Machaneh Church International', bishop: 'Sompa Osei' },
+    { id: 'P2321', role: 'pastor', name: 'John Okwesie Arthur', organization: 'United Denominations', denomination: 'Makarios City Church', bishop: 'Sompa Osei' },
+  ];
+  const yr = emptyState().year;
+  const s = { ...emptyState(), officeFixes: [],
+    profiles: [{ id: 'kwabena', referenceId: 'B116', role: 'bishop', bishopApproved: true }, { id: 'sompa', referenceId: 'BO21', role: 'bishop', bishopApproved: true }, { id: 'christian', referenceId: 'P671', role: 'pastor' }],
+    registrations: [{ userId: 'christian', year: yr, status: 'confirmed', data: { role: 'pastor', referenceId: 'P671', bishopId: 'BO21', bishopFirstName: 'Sompa', bishopLastName: 'Osei' } },
+      { userId: 'a199bb27-c067-4d9c-a962-1a5ada92de23', year: yr, status: 'confirmed', data: { role: 'pastor', name: 'Collins Okobeng', bishopId: 'BO21' } }],
+    rosters: [{ id: 'row', bishopId: 'sompa', year: yr, status: 'active', pastorId: 'christian', referenceId: 'P671' }] };
+  const next = syncRoll(s, refs, 'sompa-test');
+  const recs = overlayReferences(refs, next);
+  assert.equal(recs.find((p) => p.id === 'P671').bishop, 'Kwabena Asare Asamoa');
+  assert.equal(recs.find((p) => p.id === 'P2321').bishop, 'Sompa Osei', 'Makarios pastors stay with Bishop Sompa');
+  assert.equal(recs.find((p) => p.id === 'BO21').denomination, 'Makarios City Church');
+  assert.equal(next.registrations[0].data.bishopId, 'B116');
+  assert.equal(next.registrations[0].status, 'confirmed', 'still confirmed');
+  assert.equal(next.registrations[1].data.bishopId, 'B116', 'a new sign-up moves too');
+  assert.equal(next.rosters[0].bishopId, 'kwabena', "on Bishop Kwabena's list");
+});
