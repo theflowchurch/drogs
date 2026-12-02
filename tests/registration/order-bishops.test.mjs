@@ -258,3 +258,14 @@ test('2 Dec: both names changed: every record under the same bishop (same gender
   const r = { userId: 'n', status: 'unclaimed', data: { name: 'Grace Kumi', role: 'pastor', gender: 'female', bishopName: 'John Ato Dickson' } };
   assert.deepEqual(sameBishopRecords(s, refs, r).map((p) => p.id), ['A'], 'same bishop and gender; D is already signed up');
 });
+test('2 Dec: the five name changes the office confirmed join their records', async () => {
+  const { applyAction, emptyState, syncRoll, overlayReferences } = await import('../../src/registration/model.mjs');
+  const refs = [{ id: 'P3343', role: 'pastor', title: 'Pastor', name: 'Offeibea Adwoa Ketemefi', gender: 'female', organization: 'United Denominations', denomination: 'Jesus Is The Rock Church', bishop: 'John Ato Dickson', image: 'assets/portraits/P3343.webp' }];
+  const me = { id: '0c301cb2-c7c6-4f38-be71-56075593ea59', email: 'offeibea@example.com' };
+  const form = { role: 'pastor', title: 'Pastor', firstName: 'Offeibea Adwoa', lastName: 'Agyei', gender: 'female', email: me.email, phone: '+233244000000', dob: '1985-03-14', organization: 'United Denominations', denomination: 'Jesus Is The Rock Church', country: 'Ghana', city: 'Accra', church: 'Accra', yearAppointed: '2015', photo: 'x/p.webp', photoConfirmed: true, consentedAt: '2026-12-01T00:00:00Z', bishopId: 'B9' };
+  let s = applyAction({ ...emptyState(), testEmails: [me.email] }, me, 'submit', form, undefined, refs);
+  s.registrations[0].status = 'confirmed';
+  const next = syncRoll({ ...s, officeFixes: [] }, refs, 'name-change-test');
+  assert.equal(next.registrations[0].data.referenceId, 'P3343');
+  assert.equal(overlayReferences(refs, next)[0].name, 'Offeibea Adwoa Agyei', 'the record now carries her new name');
+});

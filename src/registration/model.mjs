@@ -291,6 +291,15 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // under Phillippa-Marka Coker (PB21, the record he signed up on) and under Jude
   // Orraca-Tetteh (Sd52fd988, the one Bishop Jude's list names). One record: PB21.
   { id: 'daniel-acheampong-one-record-2026-11-30', retire: [{ id: 'Sd52fd988', into: 'PB21' }] },
+  // Office, 2 Dec: five pastors signed up as new under a changed name; the office confirmed
+  // from the photos that each is the person on our list. Their sign-up joins their record.
+  { id: 'name-changes-linked-2026-12-02', link: [
+    { userId: 'decffd59-7e91-4c39-a341-54e0b6a1a422', referenceId: 'P3316' }, // Nora-M. Osei-Bonsu = Nora Mercy Osei-Bonsu
+    { userId: 'b1f64bfb-049f-4113-9e27-371e6f791d2f', referenceId: 'P3379' }, // Godfried Osei-Boakye = Osei-Boakye Godfred
+    { userId: '0c301cb2-c7c6-4f38-be71-56075593ea59', referenceId: 'P3343' }, // Offeibea Adwoa Agyei = Offeibea Adwoa Ketemefi
+    { userId: '062a8e73-65e4-45d6-b373-5cab6a132b06', referenceId: 'PF715' }, // Jerry Brenya Adjei = Jerry Agyei-Brenya
+    { userId: 'da72bb48-419a-4c52-9437-6df5aa07c8d7', referenceId: 'P3497' }, // Peter Akiola = Peter Asiedu
+  ] },
   // Office, 26 Nov: the United Reasonable Service Church group is now also a denomination.
   // Its 21 bishops and their pastors move to it; their old church becomes their branch.
   // Joel and Sara Obuobisa stay in Pacific Islands Missionary Church; the rest of
