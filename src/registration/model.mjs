@@ -304,6 +304,10 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
       users: ['4f1e35ae-7865-40e0-bf15-53b96daee12d', '6a2b1757-1031-4566-8931-9312b03bfe62', '5b4857cd-b9a8-4920-9d7f-a49ff93da2ef', 'a199bb27-c067-4d9c-a962-1a5ada92de23',
         '4a926865-1a98-4b1b-bcb3-cb66d377f923', '367a684d-85cd-47f0-a621-bd2af6fafc04', '378b6ecf-657a-4dde-81ab-51846fc273b5', 'd51f5a63-e92e-43e9-a612-90358e7f0294',
         '5a0e2ef0-6c55-4bd0-85ee-22a157b7bff0', '302994ec-4e2e-4b14-961c-8d9aa5605b45', '70eec9f6-b13a-4609-80c5-3fc261ee640f', '001ea4c6-bbc1-4472-8ad0-315c532ea746'] } },
+  // Office, 2 Dec (evening): one week again now emails arrive. Pastors already waiting get
+  // one week from when they signed up, but never less than three days from today, and
+  // never more than the two weeks they were promised.
+  { id: 'back-to-one-week-2026-12-02', backToOneWeek: true },
   { id: 'name-changes-linked-2026-12-02', link: [
     { userId: 'decffd59-7e91-4c39-a341-54e0b6a1a422', referenceId: 'P3316' }, // Nora-M. Osei-Bonsu = Nora Mercy Osei-Bonsu
     { userId: 'b1f64bfb-049f-4113-9e27-371e6f791d2f', referenceId: 'P3379' }, // Godfried Osei-Boakye = Osei-Boakye Godfred
@@ -535,6 +539,16 @@ export function syncRoll(state, people, version) {
       if (String(r.autoPhotoGroup || '').startsWith('pastor-'))
         Object.assign(out, { autoPhoto: '', autoPhotoSource: '', autoPhotoGroup: '', autoPhotoTries: 0, autoPhotoOk: false, autoPhotoFailed: false, autoPhotoNote: '', autoPhotoError: '' });
       return out;
+    });
+  }
+  if (fixes.some(f => f.backToOneWeek)) {
+    const now = Date.now(), DAY = 86400000;
+    next.registrations = (next.registrations || []).map(r => {
+      if (r.data?.role !== 'pastor' || r.status !== 'unclaimed' || r.testAccount || r.manual) return r;
+      const from = Math.max(Date.parse(r.submittedAt || r.createdAt || '') || 0, Date.parse(r.claimWaitFrom || '') || 0);
+      if (!from) return r;
+      const deadline = Math.min(from + 14 * DAY, Math.max(from + 7 * DAY, now + 3 * DAY));
+      return deadline === from + 7 * DAY ? r : { ...r, claimWaitFrom: new Date(deadline - 7 * DAY).toISOString() };
     });
   }
   if (fixes.some(f => f.memberPhotos)) for (const r of state.registrations || []) {
@@ -1156,10 +1170,11 @@ export function bishopKeyed(state, key) {
 // waiting for approval, and receipts from money transfer apps to check (Paystack
 // payments confirm themselves). Works on the state the person can see.
 // The bishop's deadline (office, 19 Nov): a pastor waiting for their bishop has
-// two weeks from submitting (office, 2 Dec: back to two weeks because emails were delayed;
-// one week from 26 Nov). After one week they are reminded by email to speak to their
-// bishop; when the two weeks pass, the registration and account are removed.
-export const CLAIM_DAYS = 14, CLAIM_REMINDER_DAYS = 7;
+// one week from submitting (office, 26 Nov; two weeks for a while from 2 Dec while emails
+// were delayed, one week again later on 2 Dec now they arrive). After four days they are
+// reminded by email to speak to their bishop; when the week passes, the registration and
+// account are removed.
+export const CLAIM_DAYS = 7, CLAIM_REMINDER_DAYS = 4;
 const DAY_MS = 86400000;
 // TEST (office, 21 Nov): a test account's bishop has 30 minutes, with a reminder after 15.
 export const TEST_CLAIM_MS = 30 * 60000, TEST_REMINDER_MS = 15 * 60000;

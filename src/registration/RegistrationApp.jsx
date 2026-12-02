@@ -2908,7 +2908,7 @@ function BishopTodo({ state, actor, perform }) {
   if (!waiting.length) return <NewBishopsTodo state={state} actor={actor} perform={perform} />;
   return <><NewBishopsTodo state={state} actor={actor} perform={perform} /><section className="reg-card reg-todo" aria-labelledby="todo-bishop">
     <h2 id="todo-bishop">To do <b className="reg-todo-count">{waiting.length}</b></h2>
-    <p>{waiting.length === 1 ? "A pastor has" : `${waiting.length} pastors have`} registered and named you as their bishop. Confirm each one who is under you.</p>
+    <p>{waiting.length === 1 ? "A pastor has" : `${waiting.length} pastors have`} registered and named you as their bishop. Confirm each one who is under you. You have one week from when each pastor signed up; the date is shown under each name. Anyone not confirmed by then is removed.</p>
     <ul className="reg-todo-list">{waiting.map((r) => <li key={r.userId}>
       <Portrait person={{ photo: r.data.photo, name: r.data.name }} className="reg-todo-photo" />
       <span><b>{titleFor(r.data)} {r.data.name}</b><small>{[r.data.denomination || r.data.church, [r.data.city, r.data.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</small>{r.submittedAt && <small>Registered {shortDateTime(r.submittedAt)}</small>}{claimDeadline(r) && <small className="reg-todo-deadline">Confirm by {claimWhen(r)} · {claimLeft(r)}</small>}</span>

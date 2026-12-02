@@ -350,3 +350,14 @@ test('2 Dec: pastors moved to another bishop by the office stay confirmed under 
   const filtered = withOrderGroups(directoryPeople(next, refs), structure);
   assert.ok(inGroup(filtered.find((p) => p.id === 'P671'), 'UD Ghana Central'), "the group filter follows the new bishop");
 });
+test('2 Dec (evening): back to one week; pastors already waiting keep at least three days, never more than their two weeks', async () => {
+  const { claimDeadline, syncRoll, emptyState } = await import('../../src/registration/model.mjs');
+  const day = 86400000, now = Date.now();
+  const mk = (userId, daysAgo) => ({ userId, year: 2027, status: 'unclaimed', submittedAt: new Date(now - daysAgo * day).toISOString(), data: { role: 'pastor' } });
+  const done = ['restore-seven-2026-11-17', 'claim-deadline-fresh-start-2026-11-19', 'one-week-to-confirm-2026-11-26'];
+  const next = syncRoll({ ...emptyState(), year: 2027, officeFixes: done, registrations: [mk('a', 2), mk('b', 6), mk('c', 12)] }, [], 'back-to-one-week');
+  const left = (id) => (Date.parse(claimDeadline(next.registrations.find((r) => r.userId === id))) - now) / day;
+  assert.ok(Math.abs(left('a') - 5) < 0.01, '2 days in: one week from signing up (5 days left)');
+  assert.ok(Math.abs(left('b') - 3) < 0.01, '6 days in: at least three days from today');
+  assert.ok(Math.abs(left('c') - 2) < 0.01, '12 days in: their two-week date (2 days left) is sooner, so it stands');
+});
