@@ -269,3 +269,28 @@ test('2 Dec: the five name changes the office confirmed join their records', asy
   assert.equal(next.registrations[0].data.referenceId, 'P3343');
   assert.equal(overlayReferences(refs, next)[0].name, 'Offeibea Adwoa Agyei', 'the record now carries her new name');
 });
+test('2 Dec: a receipt is confirmed at once when its amount and date agree and the transaction number is new; otherwise the office sees why', async () => {
+  const { applyAction, emptyState, inGoodStanding } = await import('../../src/registration/model.mjs');
+  const refs = [{ id: 'B7', role: 'bishop', name: 'Kofi Mensah', title: 'Bishop', gender: 'male', organization: 'United Denominations', denomination: 'Castle City Church', image: 'assets/portraits/B7.webp' }];
+  const form = (email) => ({ role: 'bishop', firstName: 'Kofi', lastName: 'Mensah', gender: 'male', email, phone: '+233244000000', dob: '1975-03-14', organization: 'United Denominations', denomination: 'Castle City Church', country: 'Ghana', city: 'Elmina', church: 'Elmina', yearAppointed: '2001', yearOrdained: '2006', yearConsecrated: '2018', photo: 'b7/p.webp', photoConfirmed: true, consentedAt: '2026-12-02T00:00:00Z', referenceId: 'B7' });
+  const me = { id: 'b7', email: 'kofi@example.com' };
+  let s = applyAction({ ...emptyState(), fees: { bishop: 100, pastor: 50 } }, me, 'submit', form(me.email), undefined, refs);
+  const today = new Date().toISOString().slice(0, 10);
+  const receipt = (amount) => `Transfer successful\nRecipient gets GHS ${amount}\nKURIAKE CASTLE LBG\nTransaction ID 98765432101\nDate ${today}`;
+  const pay = (state, actor, text, id, hash) => applyAction(state, actor, 'payment', { proof: 'b7/r.webp', transactionId: id, method: 'app', nonrefundable: true, receiptCheck: { verdict: 'receipt', reason: '' }, receiptText: text, rates: { GHS: 12 }, proofHash: hash }, undefined, refs);
+  const ok = pay(s, me, receipt('1,200.00'), '98765432101', 'h1');
+  const r = ok.registrations[0];
+  assert.equal(r.payment, 'verified', 'confirmed at once');
+  assert.ok(r.paymentAutoVerified);
+  assert.ok(inGoodStanding(r), 'a bishop on our records is in good standing straight away');
+  const low = pay(s, me, receipt('300.00'), '98765432101', 'h1').registrations[0];
+  assert.equal(low.payment, 'pending', 'the wrong amount waits for the office');
+  assert.match(low.receiptProblems.join(' '), /amount/);
+  const short = pay(s, me, receipt('1,200.00'), 'AB12', 'h1').registrations[0];
+  assert.match(short.receiptProblems.join(' '), /too short/);
+  // The same receipt image sent by someone else.
+  const other = { id: 'b8', email: 'ama@example.com' };
+  let two = applyAction(ok, other, 'submit', { ...form(other.email), firstName: 'Ama', referenceId: '' }, undefined, refs);
+  two = pay(two, other, receipt('1,200.00'), '11111111111', 'h1');
+  assert.match(two.registrations.find((x) => x.userId === 'b8').receiptProblems.join(' '), /same receipt/);
+});

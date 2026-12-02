@@ -4428,3 +4428,6 @@ input[type="date"] {
 .reg-branch-results .reg-branch-new button { background: rgba(30, 58, 138, .06); color: var(--accent, #1e3a8a); font-weight: 400; }
 .reg-branch-results .reg-branch-new button b { color: inherit; }
 .reg-branch-results li.reg-small { padding: 8px 10px; }
+
+/* Office, 2 Dec: why a receipt was not confirmed automatically */
+.reg-receipt-problems { color: #9a3412; margin-top: 4px; }

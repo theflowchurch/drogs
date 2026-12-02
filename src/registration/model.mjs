@@ -1,4 +1,5 @@
 import { cleanOrderGroups } from './order-choices.mjs';
+import { checkReceipt } from './receipt-auto.mjs';
 import { DENOMINATIONS } from "./denominations.mjs";
 import { GROUPS } from "./groups.mjs";
 import { LOGOS } from "./logos.mjs";
@@ -1853,6 +1854,18 @@ export function applyAction(
     r.receiptCheck = payload.receiptCheck && ['receipt', 'unclear'].includes(payload.receiptCheck.verdict) ? { verdict: payload.receiptCheck.verdict, reason: String(payload.receiptCheck.reason || '').slice(0, 300) } : null;
     r.nonrefundableAt = now;
     r.paymentSubmittedAt = now;
+    // Office, 2 Dec: confirmed at once when the receipt's amount and date agree, the
+    // transaction number is long enough and new, and the same receipt was not sent before.
+    // Otherwise it waits for the office with the reasons (Review > Payments, To do).
+    if (payload.proofHash) r.proofHash = String(payload.proofHash);
+    if (typeof payload.receiptText === "string" && r.receiptCheck?.verdict === "receipt") {
+      const check = checkReceipt({ text: payload.receiptText, transactionId, usd: r.amount, rates: payload.rates, startedAt: r.createdAt, sentAt: Date.parse(now),
+        sameReceiptBefore: Boolean(r.proofHash && state.registrations.some((x) => x.userId !== r.userId && x.proofHash === r.proofHash)) });
+      r.receiptProblems = check.problems;
+      if (check.ok) { r.payment = "verified"; r.paymentAutoVerified = true; r.paymentReviewedAt = now; }
+    } else if (typeof payload.receiptText === "string") {
+      r.receiptProblems = ["The receipt could not be read clearly enough to check it automatically."];
+    }
   } else if (action === "recordPaystack") {
     // Only the server calls this, after Paystack confirmed the reference.
     const r = state.registrations.find(

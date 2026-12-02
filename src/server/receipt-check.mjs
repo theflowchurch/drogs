@@ -43,7 +43,8 @@ export async function inspectReceipt(bytes, { recognize } = {}) {
       })(),
       new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Receipt reading timed out')), 18000); }),
     ]);
-    return classifyReceipt({ text: result.text, confidence: result.confidence, visual, photoLike });
+    // The text stays on the server: it is used for the automatic payment check (2 Dec), never stored.
+    return { ...classifyReceipt({ text: result.text, confidence: result.confidence, visual, photoLike }), text: String(result.text || '').slice(0, 20000) };
   } catch {
     // An outage is not evidence that a member's genuine receipt is wrong.
     return { verdict: 'unclear', reason: 'Receipt uploaded for office review; automatic reading was unavailable.' };

@@ -2910,7 +2910,7 @@ function OfficeTodo({ state, actor, onOpen, perform }) {
   const groups = [
     ["Pastors waiting for their bishop", "Unclaimed", todo.pastorsToConfirm, (r) => `under ${r.data.bishopName || "no bishop named"}${claimDeadline(r) ? ` · removed ${claimWhen(r)} if not confirmed (${claimLeft(r)})` : ""}`],
     ["Bishops waiting for approval", "Approvals", todo.bishopsToApprove, (r) => r.data.denomination || r.data.organization || ""],
-    ["Receipts to check (money transfer app)", "Payments", todo.receiptsToCheck, (r) => `${titleCase(r.data.role)} · transaction ${r.transactionId || "not given"}`],
+    ["Receipts to check (money transfer app)", "Payments", todo.receiptsToCheck, (r) => `${titleCase(r.data.role)} · transaction ${r.transactionId || "not given"}${r.receiptProblems?.length ? ` · ${r.receiptProblems[0]}` : ""}`],
   ];
   return <section className="reg-card reg-todo" aria-labelledby="todo-office">
     <h2 id="todo-office">To do {todo.total > 0 ? <b className="reg-todo-count">{todo.total}</b> : null}</h2>
@@ -4748,6 +4748,7 @@ function Payments({ records, perform, canEdit }) {
               <div>
                 <h3>{r.data.name}</h3>
                 <p>{orgLabel(r.data.organization)}</p>
+                {r.receiptProblems?.length > 0 && <p className="reg-small reg-receipt-problems">Not confirmed automatically: {r.receiptProblems.join(" ")}</p>}
               </div>
               <b>${r.amount} USD</b>
               <span>Check proof →</span>
