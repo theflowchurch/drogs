@@ -56,3 +56,12 @@ test('29 Nov: a pastor is not removed while their reminder waits for the email l
   assert.equal(claimDeadlines(state(late), at).expire.length, 0, 'a day after a late reminder');
   assert.equal(claimDeadlines(state(late), at + day).expire.length, 1);
 });
+test('2 Dec: the group face search reads which photo matches (or none)', async () => {
+  const { sameFaceAmong } = await import('../../src/server/auto-photo.mjs');
+  const sharp = (await import('sharp')).default;
+  const img = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer();
+  const reply = (text) => async () => ({ ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }) });
+  assert.equal(await sameFaceAmong({ fetcher: reply('{"match": 3}'), key: 'k', a: img, others: [img, img, img, img] }), 2);
+  assert.equal(await sameFaceAmong({ fetcher: reply('{"match": 0}'), key: 'k', a: img, others: [img, img] }), -1);
+  assert.equal(await sameFaceAmong({ fetcher: reply('{"match": 9}'), key: 'k', a: img, others: [img, img] }), -1, 'a number out of range is no match');
+});
