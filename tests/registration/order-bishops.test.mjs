@@ -294,3 +294,17 @@ test('2 Dec: a receipt is confirmed at once when its amount and date agree and t
   two = pay(two, other, receipt('1,200.00'), '11111111111', 'h1');
   assert.match(two.registrations.find((x) => x.userId === 'b8').receiptProblems.join(' '), /same receipt/);
 });
+test('2 Dec: the rate from the day they registered counts, and the office can take back an automatic confirmation', async () => {
+  const { checkReceipt } = await import('../../src/registration/receipt-auto.mjs');
+  const { applyAction, emptyState } = await import('../../src/registration/model.mjs');
+  const today = new Date().toISOString().slice(0, 10);
+  const text = `Recipient gets GHS 1,100.00\nDate ${today}`;
+  // At today's rate (13) 1,100 cedis is short of $100; at the registration-day rate (11) it is right.
+  assert.equal(checkReceipt({ text, transactionId: '12345678', usd: 100, rates: { GHS: 13 }, startedAt: new Date().toISOString() }).ok, false);
+  assert.equal(checkReceipt({ text, transactionId: '12345678', usd: 100, rates: { GHS: 13 }, ratesThen: { GHS: 11 }, startedAt: new Date().toISOString() }).ok, true);
+  const office = { id: 'o', office: true, email: 'o@example.com' };
+  const s = { ...emptyState(), registrations: [{ userId: 'u', year: emptyState().year, status: 'confirmed', payment: 'verified', paymentAutoVerified: true, amount: 100, data: { role: 'pastor', name: 'X' } }] };
+  const back = applyAction(s, office, 'takeBackPayment', { userId: 'u' }).registrations[0];
+  assert.equal(back.payment, 'pending');
+  assert.throws(() => applyAction(s, { id: 'u', email: 'u@example.com' }, 'takeBackPayment', { userId: 'u' }), 'only the office');
+});

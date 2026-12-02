@@ -4431,3 +4431,7 @@ input[type="date"] {
 
 /* Office, 2 Dec: why a receipt was not confirmed automatically */
 .reg-receipt-problems { color: #9a3412; margin-top: 4px; }
+
+/* Office, 2 Dec: payments the site confirmed by itself */
+.reg-auto-payments { margin-top: 32px; }
+.reg-auto-payments h2 b { font-size: .8em; color: var(--muted, #6a7283); margin-left: 6px; }

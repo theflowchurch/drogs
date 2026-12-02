@@ -47,15 +47,17 @@ const DAY = 86400000;
 // usd: the commitment in US dollars. rates: units per US dollar (open.er-api.com).
 // startedAt: when their registration came in. sentAt: when they sent the receipt.
 // used: whether this transaction number or this same receipt was sent before.
-export function checkReceipt({ text = '', transactionId = '', usd = 0, rates = null, startedAt, sentAt = Date.now(), usedBefore = false, sameReceiptBefore = false }) {
+// The rate they were shown when they registered (ratesThen) counts, and so does today's.
+export const keptRates = (rates) => rates ? Object.fromEntries(CODES.filter((c) => Number(rates[c]) > 0).map((c) => [c, Number(rates[c])])) : null;
+export function checkReceipt({ text = '', transactionId = '', usd = 0, rates = null, ratesThen = null, startedAt, sentAt = Date.now(), usedBefore = false, sameReceiptBefore = false }) {
   const problems = [];
   const amounts = receiptAmounts(text);
-  const matches = (a) => {
-    const rate = a.currency === 'USD' ? 1 : Number(rates?.[a.currency]);
+  const matches = (a) => [ratesThen, rates].some((table) => {
+    const rate = a.currency === 'USD' ? 1 : Number(table?.[a.currency]);
     if (!rate) return false;
     const inUsd = a.value / rate;
-    return inUsd >= usd * 0.95 && inUsd <= usd * 1.15; // today's rate and transfer fees
-  };
+    return inUsd >= usd * 0.95 && inUsd <= usd * 1.15; // rate movements and transfer fees
+  });
   if (!usd || !amounts.some(matches)) problems.push(amounts.length ? `The amount on the receipt does not match the $${usd} commitment.` : 'No amount could be read on the receipt.');
   const from = Date.parse(startedAt || '') - 3 * DAY, to = Number(sentAt) + DAY;
   const dates = receiptDates(text);

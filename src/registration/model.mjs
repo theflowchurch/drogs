@@ -1,5 +1,5 @@
 import { cleanOrderGroups } from './order-choices.mjs';
-import { checkReceipt } from './receipt-auto.mjs';
+import { checkReceipt, keptRates } from './receipt-auto.mjs';
 import { DENOMINATIONS } from "./denominations.mjs";
 import { GROUPS } from "./groups.mjs";
 import { LOGOS } from "./logos.mjs";
@@ -1509,6 +1509,8 @@ export function applyAction(
     if (r.payment === "unpaid") r.amount = feesOf(state)[data.role];
     checkBlocked(state, r, profile, data);
     r.data = data;
+    // The exchange rates of the day they registered (2 Dec), for checking a receipt later.
+    if (!r.quoteRates && payload.quoteRates) r.quoteRates = keptRates(payload.quoteRates);
     noteRecord(state, r, references);
     const kept = recordTitle(data.referenceId && overlayReferences(references, state).find((p) => p.id === data.referenceId), data);
     if (kept) r.data = { ...data, title: kept };
@@ -1859,7 +1861,7 @@ export function applyAction(
     // Otherwise it waits for the office with the reasons (Review > Payments, To do).
     if (payload.proofHash) r.proofHash = String(payload.proofHash);
     if (typeof payload.receiptText === "string" && r.receiptCheck?.verdict === "receipt") {
-      const check = checkReceipt({ text: payload.receiptText, transactionId, usd: r.amount, rates: payload.rates, startedAt: r.createdAt, sentAt: Date.parse(now),
+      const check = checkReceipt({ text: payload.receiptText, transactionId, usd: r.amount, rates: payload.rates, ratesThen: r.quoteRates, startedAt: r.createdAt, sentAt: Date.parse(now),
         sameReceiptBefore: Boolean(r.proofHash && state.registrations.some((x) => x.userId !== r.userId && x.proofHash === r.proofHash)) });
       r.receiptProblems = check.problems;
       if (check.ok) { r.payment = "verified"; r.paymentAutoVerified = true; r.paymentReviewedAt = now; }
@@ -1929,6 +1931,13 @@ export function applyAction(
     r.displayPhoto = payload.source;
     r.photoByOffice = true; // the office's own choice, kept until it changes it
     }
+  } else if (action === "takeBackPayment") {
+    // Office, 2 Dec: a receipt the site confirmed by itself is taken back for the office to check.
+    office();
+    const r = registration();
+    if (!r?.paymentAutoVerified || r.payment !== "verified") throw Error("Only a payment the site confirmed by itself can be taken back.");
+    r.payment = "pending"; r.paymentAutoVerified = false; r.paymentReviewedAt = "";
+    r.receiptProblems = ["Taken back by the office for checking."];
   } else if (action === "reviewPayment") {
     office();
     const r = registration();

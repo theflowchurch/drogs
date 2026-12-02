@@ -4760,6 +4760,20 @@ function Payments({ records, perform, canEdit }) {
           Uploaded proof of payment will appear here for verification.
         </Empty>
       )}
+      {/* Office, 2 Dec: receipts the site confirmed by itself; any can be taken back to check. */}
+      {(() => {
+        const auto = filtered(records.filter((r) => r.payment === "verified" && r.paymentAutoVerified), filter);
+        return auto.length > 0 && <section className="reg-auto-payments">
+          <h2>Confirmed automatically <b>{auto.length}</b></h2>
+          <p className="reg-small">The amount and date on these receipts matched, and the transaction number was new. If one looks wrong, take it back: it returns to the list above for you to check.</p>
+          <div className="reg-queue">{auto.map((r) => <div className="reg-queue-row" key={r.userId}>
+            <Media path={r.data.photo} alt="" className="reg-avatar small" />
+            <div><h3>{r.data.name}</h3><p>{orgLabel(r.data.organization)} · transaction {r.transactionId}</p></div>
+            <b>${r.amount} USD</b>
+            <button type="button" className="reg-text" disabled={!canEdit} onClick={() => perform("takeBackPayment", { userId: r.userId }, `${r.data.name}'s payment is back in the list to check.`)}>Take back for checking</button>
+          </div>)}</div>
+        </section>;
+      })()}
       {selected && (
         <Dialog title="Verify payment" onClose={() => setSelectedId(null)}>
           <h3>
@@ -4770,6 +4784,7 @@ function Payments({ records, perform, canEdit }) {
             <div><dt>Reference</dt><dd>{paymentReference(selected)}</dd></div>
             <div><dt>Payment method</dt><dd>{selected.paymentMethod === 'bank' ? 'Bank transfer' : selected.paymentMethod === 'app' ? 'Money transfer app to Mobile Money' : 'Mobile money'}</dd></div>
             <div><dt>Receipt check</dt><dd>{selected.receiptCheck?.verdict === 'receipt' ? 'Receipt details detected · payment still needs verification' : 'Manual review required'}</dd></div>
+            {selected.receiptProblems?.length > 0 && <div><dt>Why it was not confirmed automatically</dt><dd className="reg-receipt-problems">{selected.receiptProblems.join(" ")}</dd></div>}
           </dl>
           <p>
             Find this reference on the bank or mobile-money statement. Compare the amount, date and recipient with the receipt and confirm that the funds reached the account before verifying.

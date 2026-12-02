@@ -174,6 +174,14 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
   }
   // A code, or the office's test, goes out at once or fails with the reason; never kept back (29 Nov).
   const sendNow = message => mailer.sendMail(message, { now: true });
+  // Exchange rates per US dollar, fetched at most every 6 hours.
+  let ratesCache = null;
+  async function todaysRates() {
+    if (ratesCache && Date.now() - ratesCache.at < 6 * 3600000) return ratesCache.rates;
+    const rates = await paymentJson(fetcher, 'https://open.er-api.com/v6/latest/USD').then((x) => x?.rates || null).catch(() => null);
+    if (rates) ratesCache = { at: Date.now(), rates };
+    return rates || ratesCache?.rates || null;
+  }
   async function markReminder(userId, year, field, now = Date.now()) {
     await transaction(pool, async conn => { const before = await readState(conn, true); const after = structuredClone(before); const x = after.registrations.find(y => y.userId === userId && y.year === year); if (x && !x[field]) { x[field] = new Date(now).toISOString(); await persistState(conn, before, after); } });
   }
@@ -587,6 +595,9 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         if (name === 'recordPaystack') throw new HttpError(400, 'Payments are recorded after Paystack confirms them.');
         // Read the receipt before taking the global state lock: OCR can take a
         // few seconds, and must not block unrelated registrations.
+        // The day's exchange rates go with a registration once, for its receipt check (2 Dec).
+        delete payload.quoteRates;
+        if (['save', 'submit'].includes(name)) payload.quoteRates = await todaysRates();
         if (name === 'payment') {
           await assertOwnedMedia(pool, actor, payload.proof, 'receipt');
           const report = await storage.receiptReport(payload.proof);
@@ -595,7 +606,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           payload.receiptCheck = { verdict: report.verdict, reason: report.reason };
           const bytes = await storage.bytes(payload.proof).catch(() => null);
           payload.proofHash = bytes ? createHash('sha256').update(bytes).digest('hex') : '';
-          payload.rates = await paymentJson(fetcher, 'https://open.er-api.com/v6/latest/USD').then((x) => x?.rates || null).catch(() => null);
+          payload.rates = await todaysRates();
         } else { delete payload.receiptText; delete payload.proofHash; delete payload.rates; }
         let reviewed = null, newPastor = null, newBishop = null, standing = [], standingState = null;
         try { await transaction(pool, async conn => {
