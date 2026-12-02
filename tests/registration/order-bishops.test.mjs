@@ -337,4 +337,16 @@ test('2 Dec: pastors moved to another bishop by the office stay confirmed under 
   assert.equal(next.registrations[0].status, 'confirmed', 'still confirmed');
   assert.equal(next.registrations[1].data.bishopId, 'B116', 'a new sign-up moves too');
   assert.equal(next.rosters[0].bishopId, 'kwabena', "on Bishop Kwabena's list");
+  // Everywhere: Admin, the API, data downloads, the Order of Pastors and church pages, and the filters.
+  const { directoryPeople } = await import('../../src/registration/model.mjs');
+  const { listedAndNewPeople } = await import('../../src/server/managed-people.mjs');
+  const { orderEntries } = await import('../../src/registration/public-entries.mjs');
+  const { withOrderGroups, inGroup } = await import('../../src/registration/order-choices.mjs');
+  assert.equal(directoryPeople(next, refs).find((p) => p.id === 'P671').bishop, 'Kwabena Asare Asamoa', 'Admin and Data');
+  assert.equal(directoryPeople(next, refs).find((p) => p.id === 'BO21').denomination, 'Makarios City Church', 'Admin and Data');
+  assert.equal(listedAndNewPeople(next, refs).find((p) => p.id === 'P671').bishop, 'Kwabena Asare Asamoa', 'API');
+  assert.equal(orderEntries(overlayReferences(refs, next)).find((p) => p.rosterId === 'BO21').denomination, 'Makarios City Church', 'Order of Pastors box and church pages');
+  const structure = { groups: [{ organisations: [{ directoryGroups: [{ slug: 'ud-ghana-central', name: 'UD Ghana Central', people: [{ rosterId: 'B116' }] }] }] }] };
+  const filtered = withOrderGroups(directoryPeople(next, refs), structure);
+  assert.ok(inGroup(filtered.find((p) => p.id === 'P671'), 'UD Ghana Central'), "the group filter follows the new bishop");
 });
