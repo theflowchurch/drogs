@@ -18,8 +18,8 @@ const daily = (error) => /daily|quota/i.test(`${error?.code || ''} ${error?.mess
 export const retryAt = (error, now = Date.now()) => now + (daily(error) ? HOUR : MINUTE);
 
 // Attachments read from disk keep their path; attached bytes are kept as base64.
-const pack = (message) => JSON.stringify({ ...message, attachments: (message.attachments || []).map((a) => (a.content ? { ...a, content: Buffer.from(a.content).toString('base64'), base64: true } : a)) });
-const unpack = (text) => { const m = JSON.parse(text); return { ...m, attachments: (m.attachments || []).map(({ base64, ...a }) => (base64 ? { ...a, content: Buffer.from(a.content, 'base64') } : a)) }; };
+export const pack = (message) => JSON.stringify({ ...message, attachments: (message.attachments || []).map((a) => (a.content ? { ...a, content: Buffer.from(a.content).toString('base64'), base64: true } : a)) });
+export const unpack = (text) => { const m = JSON.parse(text); return { ...m, attachments: (m.attachments || []).map(({ base64, ...a }) => (base64 ? { ...a, content: Buffer.from(a.content, 'base64') } : a)) }; };
 
 export function createOutbox({ pool, send, logger = console }) {
   const handlers = new Map();
@@ -77,5 +77,7 @@ export function createOutbox({ pool, send, logger = console }) {
   }
   // Something to do once a kept email has really gone (the pastor's reminder, say).
   const onSent = (kind, fn) => handlers.set(kind, fn);
-  return { sendMail, flush, waiting, onSent };
+  // An email Resend accepted but could not deliver goes back in line (office, 3 Dec).
+  const later = (message) => keep(message);
+  return { sendMail, flush, waiting, onSent, later };
 }

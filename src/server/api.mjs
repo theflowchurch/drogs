@@ -13,9 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, isArchbishop, newBishopWaiting, blockMatch, BLOCKED } from '../registration/model.mjs';
+import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
+import { verifyWebhook } from './email-log.mjs';
 import { HttpError, emailAddress, sessionCookie, officeDoor, rateLimit, digest, checkPassword } from './auth.mjs';
 import { randomInt } from 'node:crypto';
 import { assertOwnedMedia, assignedPortrait, canReadMedia } from './storage.mjs';
@@ -49,7 +50,7 @@ const json = (value, status = 200, headers = {}) => Response.json(value, { statu
 export const BLOCK_COOKIE = 'kc_sv';
 const blockedResponse = (config) => new Response('Service Unavailable', { status: 503, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store',
   'Set-Cookie': `${BLOCK_COOKIE}=1; HttpOnly; SameSite=Lax; Path=/; Max-Age=315360000${config.secure ? '; Secure' : ''}` } });
-export function createApi({ pool, config, auth, storage, mailer, outbox = null, fetcher = fetch, logger = console }) {
+export function createApi({ pool, config, auth, storage, mailer, outbox = null, emailLog = null, fetcher = fetch, logger = console }) {
   let publicCache = { at: 0, value: null };
   let paymentRate = { at: 0, value: 0 };
   const keys = createKeyService({ pool, config, storage });
@@ -97,6 +98,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const title = ref?.title || (reg?.data ? titleFor(reg.data) : 'Bishop');
     return name ? `${title} ${name}` : '';
   }
+  // Office, 3 Dec: an email (or a picture of one) is never proof; only the roll is.
+  const PROOF_NOTE = 'Good standing is shown only on the Roll of Good Standing. This email, or a screenshot of it, is not proof on its own.';
   // "You are now in good standing" (office, 19 Nov). Pastors: once confirmed by their
   // bishop and their payment is confirmed, whichever comes last. Bishops: only when
   // they paid by receipt and the office has confirmed it (Paystack is instant).
@@ -110,8 +113,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       : 'The office has checked your receipt and confirmed your payment.';
     const second = `You are now in good standing for ${state.year} and appear on the Roll of Good Standing.`;
     return brandedMail({ from: config.from, to, subject: `You are now in good standing for ${state.year}`,
-      text: `Dear ${dear},\n\n${first}\n\n${second}\n\nThank you for your commitment.\n\nKuriake Castle`,
-      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(first)}</p><p style="margin:0 0 18px;padding:12px 14px;background:#ecf7ef;border:1px solid #9fd3ad;border-radius:8px;color:#14532d"><b>${esc(second)}</b></p><p style="margin:0 0 12px">Thank you for your commitment.</p><p style="margin:0">Kuriake Castle</p>` });
+      text: `Dear ${dear},\n\n${first}\n\n${second}\n\nThank you for your commitment.\n\nKuriake Castle\n\n${PROOF_NOTE}`,
+      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(first)}</p><p style="margin:0 0 18px;padding:12px 14px;background:#ecf7ef;border:1px solid #9fd3ad;border-radius:8px;color:#14532d"><b>${esc(second)}</b></p><p style="margin:0 0 12px">Thank you for your commitment.</p><p style="margin:0 0 18px">Kuriake Castle</p><p style="margin:0;font-size:13px;color:#6a7283">${esc(PROOF_NOTE)}</p>` });
   }
   // Who has just come into good standing and should be told (once a year each).
   function newlyStanding(before, after) {
@@ -304,6 +307,14 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       if (path.startsWith('/api/v1/')) {
         const managed = await management(request);
         return managed || json(await keys.read(request));
+      }
+      // Resend's news about each email (office, 3 Dec): signed with the webhook secret saved in
+      // Admin › Settings, so nobody else can mark an email as failed. Comes from Resend, not a browser.
+      if (path === '/api/registration/email-events' && method === 'POST') {
+        const body = await readBody(request, 256 * 1024).then((b) => b.toString('utf8'));
+        if (!emailLog || !verifyWebhook(config.resendWebhookSecret, request.headers, body)) throw new HttpError(401, 'Not signed.');
+        const event = JSON.parse(body || '{}');
+        return json(await emailLog.event(event.type, event.data?.email_id));
       }
       if (!['GET', 'POST'].includes(method)) throw new HttpError(405, 'Method not allowed.');
       if (method === 'POST' && request.headers.get('origin') !== url.origin)
@@ -553,6 +564,21 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const result = await response.json().catch(() => ({}));
         if (!response.ok || !result.ok) throw new HttpError(400, `Telegram refused the message: ${result.description || `status ${response.status}`}. Check the token, that the bot is an admin of the channel, and the chat ID (channels start with -100).`);
         return json({ ok: true, chat: result.result?.chat?.title || config.telegram.chat });
+      }
+      // Admin › Emails (office, 3 Dec): every email sent, its reference code and whether it arrived.
+      if (path === '/api/registration/email-log' && ['GET', 'POST'].includes(method)) {
+        if (!actor.office) throw new HttpError(403, 'Office access required.');
+        if (!emailLog) throw new HttpError(503, 'The email log works on the live site.');
+        const synced = method === 'POST' ? await emailLog.sync().catch((error) => ({ error: error.message })) : null;
+        const state = await transaction(pool, conn => readState(conn));
+        const names = new Map();
+        for (const r of state.registrations) if (r.data?.email) names.set(String(r.data.email).toLowerCase(), `${titleFor(r.data)} ${r.data.name || ''}`.trim());
+        for (const p of state.profiles) if (p.email && p.name && !names.has(String(p.email).toLowerCase())) names.set(String(p.email).toLowerCase(), p.name);
+        const q = url.searchParams.get('q') || '';
+        const words = normalName(q);
+        const emails = words && words.length > 2 ? [...names].filter(([, n]) => normalName(n).includes(words)).map(([e]) => e).slice(0, 200) : [];
+        const found = await emailLog.search({ q, status: url.searchParams.get('status') || '', emails });
+        return json({ ...found, rows: found.rows.map((r) => ({ ...r, name: names.get(String(r.to_addr).toLowerCase()) || '' })), webhook: Boolean(config.resendWebhookSecret), readingResend: !emailLog.syncBlocked(), synced });
       }
       if (path === '/api/registration/keys' && method === 'GET') return json(await keys.list(actor));
       if (path === '/api/registration/keys' && method === 'POST') return json(await keys.issue(actor, await jsonBody(request)), 201);

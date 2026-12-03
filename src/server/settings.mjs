@@ -5,6 +5,7 @@ import { HttpError, rateLimit } from './auth.mjs';
 // environment. Stored in dr_config and layered over process.env at runtime.
 export const SETTINGS = [
   ['RESEND_API_KEY', 'Resend API key', 'Outgoing email (sign-in codes, office reports) is sent through Resend when set.'],
+  ['RESEND_WEBHOOK_SECRET', 'Resend webhook signing secret', 'Lets Resend tell the site when an email arrived, bounced or failed (a failed email is sent again). In Resend: Webhooks › Add webhook, endpoint https://kuriakecastle.org/api/registration/email-events, all email events; then copy its Signing secret (starts with whsec_) here.'],
   ['SUPPORT_EMAIL', 'Issue reports go to', 'Where “Any issues?” reports and questions from the site are emailed. Kuriakecastle@gmail.com unless changed.'],
   ['SMTP_FROM', 'From address', 'e.g. Kuriake Castle <no-reply@notifications.kuriakecastle.org>'],
   ['PAYSTACK_PUBLIC_KEY', 'Paystack public key', 'Starts with pk_live_. From the Paystack dashboard: Settings › API Keys & Webhooks.'],
@@ -80,7 +81,7 @@ export async function writeSettings(pool, values, actor, config = {}) {
 }
 // For the Paystack keys the office also sees whether what is saved is a real key
 // (never the key itself).
-const KEY_SHAPE = { PAYSTACK_PUBLIC_KEY: /^pk_(live|test)_[A-Za-z0-9]+$/, PAYSTACK_SECRET_KEY: /^sk_(live|test)_[A-Za-z0-9]+$/, RESEND_API_KEY: /^re_[A-Za-z0-9_]+$/ };
+const KEY_SHAPE = { PAYSTACK_PUBLIC_KEY: /^pk_(live|test)_[A-Za-z0-9]+$/, PAYSTACK_SECRET_KEY: /^sk_(live|test)_[A-Za-z0-9]+$/, RESEND_API_KEY: /^re_[A-Za-z0-9_]+$/, RESEND_WEBHOOK_SECRET: /^whsec_[A-Za-z0-9+/=]+$/ };
 export const describeSettings = stored => SETTINGS.map(([key, label, hint]) => ({ key, label, hint, set: Boolean(stored[key]),
   // Not secrets: the office sees the addresses in use.
   ...(['SMTP_FROM', 'SUPPORT_EMAIL'].includes(key) && stored[key] ? { value: String(stored[key]) } : {}),

@@ -94,6 +94,7 @@ import { paymentReady } from './manual-payments.mjs';
 import { portraitStyle } from "../runtime/portrait-framing";
 import PortraitImage from './PortraitImage';
 import { shortDateTime, longDate, gmtDateTime } from "./format.mjs";
+import EmailLog from "./EmailLog.jsx";
 import { checkAttire, expectedAttire } from "./attire-check.mjs";
 import DataExport from "./DataExport.jsx";
 import people from "./public-people.json"; // without the people the office deleted or hid (29 Nov)
@@ -778,7 +779,7 @@ export default function RegistrationApp({
   const SUB_LABEL = { Directory: "Roll of Good Standing", "Existing records": "Existing Records", "Pastor lists": "Pastor Lists", "API keys": "API Keys" };
   const [sub, setSub] = useState({}); // which page is open inside People, Review and Settings
   const nav = office
-    ? ["Dashboard", "To do", "Directory", "Photo tasks", "Review", "Data", "Communication", "Denominations", "Bishops & Pastors pages", ...(SUBS.Settings.length ? ["Settings"] : [])]
+    ? ["Dashboard", "To do", "Directory", "Photo tasks", "Review", "Data", "Communication", ...(api.emailLogAvailable ? ["Emails"] : []), "Denominations", "Bishops & Pastors pages", ...(SUBS.Settings.length ? ["Settings"] : [])]
     : [
         "Registration",
         // Bishops: To do sits next to My profile so it is in view on a phone too.
@@ -1174,6 +1175,7 @@ export default function RegistrationApp({
                     </div>
                   </div>
                   {tab === "Communication" && <Communication state={state} run={run} />}
+                  {tab === "Emails" && office && <EmailLog run={run} />}
                   {tab === "To do" && (office
                     ? <OfficeTodo state={state} actor={actor} perform={perform} onOpen={(v) => { setTab("Review"); setSub({ ...sub, Review: v }); }} />
                     : todoFor(state, actor).total ? <BishopTodo state={state} actor={actor} perform={perform} /> : <p className="reg-small">Nothing waiting. When a pastor registers under you, they will appear here and you will get an email.</p>)}

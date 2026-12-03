@@ -14,7 +14,7 @@ export function brandedMail({ from, to, replyTo, subject, text, html, attachment
 <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #e3e6ee">
 <div style="background:#13324c;padding:18px;text-align:center">${brand ? `<span style="font:700 20px/1.3 Georgia,serif;color:#fff">${esc(brand)}</span>` : '<img src="cid:kc-logo" alt="Kuriake Castle" width="220" style="display:block;width:220px;height:auto;margin:0 auto"><div style="margin-top:10px;font:700 13px/1.2 Georgia,serif;letter-spacing:4px;color:#d9b45f">KURIAKE CASTLE</div>'}</div>
 <div style="padding:24px 26px">${body}</div>
-<div style="padding:14px 26px;border-top:1px solid #e3e6ee;font-size:12px;color:#6a7283">${ownName ? esc(brand) : 'Kuriake Castle'}</div>
+<div style="padding:14px 26px;border-top:1px solid #e3e6ee;font-size:12px;color:#6a7283">${ownName ? esc(brand) : 'Kuriake Castle'}<!--kc-ref--></div>
 </div></div>`,
     attachments: [...(brand ? [] : [{ filename: 'kuriake-castle.png', path: fileURLToPath(new URL('../../assets/brand/email-logo.png', import.meta.url)), cid: 'kc-logo' }]), ...attachments],
   };

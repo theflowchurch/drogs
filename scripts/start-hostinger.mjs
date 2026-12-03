@@ -56,14 +56,20 @@ const sendResend = async message => {
     return result;
   }
 };
-const mailer = { sendMail: message => config.resendKey ? sendResend(message) : nodemailer.createTransport(config.smtp).sendMail(message) };
+const transport = { sendMail: message => config.resendKey ? sendResend(message) : nodemailer.createTransport(config.smtp).sendMail(message) };
+// Office, 3 Dec: every email carries a reference code and is recorded (Admin › Emails).
+const { createEmailLog } = await import('../src/server/email-log.mjs');
+const emailLog = createEmailLog({ pool, send: message => transport.sendMail(message), resendKey: () => config.resendKey });
+const mailer = { sendMail: message => emailLog.sendMail(message) };
 // Emails refused because the sending limit is reached wait and go out later (office, 29 Nov).
 // Sign-in codes go straight out (a code is only useful at once).
 const { createOutbox } = await import('../src/server/outbox.mjs');
 const outbox = createOutbox({ pool, send: message => mailer.sendMail(message) });
+// An email Resend accepted but could not deliver goes back in line, with the same code.
+emailLog.onRequeue(message => outbox.later(message));
 const auth = createAuth({ pool, config, mailer });
 const storage = createStorage({ pool, config });
-const api = createApi({ pool, config, auth, storage, mailer: outbox, outbox });
+const api = createApi({ pool, config, auth, storage, mailer: outbox, outbox, emailLog });
 const port = Number(process.env.PORT || 3000);
 const app = next({ dev, hostname: '0.0.0.0', port });
 await app.prepare();
@@ -91,10 +97,14 @@ dueChanges.unref();
 // Waiting emails: tried every five minutes; a reached daily limit is tried again hourly.
 const waitingMail = setInterval(() => outbox.flush().catch(error => console.error('Sending waiting emails failed:', error?.message || error)), 300000);
 waitingMail.unref();
+// Whether each email arrived: read from Resend every 10 minutes (when the key may read),
+// besides the webhook. Kept emails are forgotten after 14 days (the log line stays).
+const emailNews = setInterval(() => { emailLog.sync().catch(error => console.error('Reading Resend failed:', error?.message || error)); emailLog.forget().catch(() => {}); }, 600000);
+emailNews.unref();
 // Straight after a restart (a publish, or the sending plan upgraded): try the waiting emails at once.
 setTimeout(() => outbox.flush().catch(error => console.error('Sending waiting emails failed:', error?.message || error)), 30000).unref();
 setTimeout(() => api.sweepDeadlines().catch(error => console.error('Bishop deadline check failed:', error?.message || error)), 60000).unref();
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => {
-  clearInterval(cleanup); clearInterval(deadlines); clearInterval(photos); clearInterval(dueChanges); clearInterval(waitingMail);
+  clearInterval(cleanup); clearInterval(deadlines); clearInterval(photos); clearInterval(dueChanges); clearInterval(waitingMail); clearInterval(emailNews);
   server.close(async () => { await pool.end(); await app.close(); process.exit(0); });
 });
