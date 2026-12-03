@@ -517,7 +517,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const values = (await jsonBody(request)).values;
         await writeSettings(pool, values, actor, config);
         await applySettings(config, pool);
-        if (values?.GEMINI_API_KEY?.trim()) autoPhoto.queue(); // a new Gemini key: photos waiting are edited straight away
+        if (values?.GEMINI_API_KEY?.trim() || values?.OPENAI_API_KEY?.trim()) autoPhoto.queue(); // a new Gemini key: photos waiting are edited straight away
         return json({ settings: describeSettings(await readSettings(pool)), admins: officeMembers(config) });
       }
       if (path === '/api/registration/settings/email-test' && method === 'POST') {
@@ -537,8 +537,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const state = await transaction(pool, conn => readState(conn));
         const mine = state.registrations.filter(r => r.year === state.year);
         const counts = { edited: mine.filter(r => r.autoPhoto).length, notEdited: mine.filter(r => r.autoPhotoNote).length, failed: mine.filter(r => r.autoPhotoError).length, lastError: mine.map(r => r.autoPhotoError).filter(Boolean).at(-1) || '' };
-        try { await testGeminiKey({ fetcher, key: config.geminiKey }); }
-        catch (error) { throw new HttpError(400, `Google refused: ${String(error?.message || error).replace(/^Gemini \d+: /, '').slice(0, 300)} · Photos so far: ${counts.edited} edited, ${counts.failed} failed${counts.lastError ? ` (last problem: ${counts.lastError})` : ''}.`); }
+        try { await testGeminiKey({ fetcher, key: config.photoKey }); }
+        catch (error) { throw new HttpError(400, `${config.openaiKey ? 'OpenAI' : 'Google'} refused: ${String(error?.message || error).replace(/^(Gemini|OpenAI) \d+: /, '').slice(0, 300)} · Photos so far: ${counts.edited} edited, ${counts.failed} failed${counts.lastError ? ` (last problem: ${counts.lastError})` : ''}.`); }
         autoPhoto.queue();
         return json({ ok: true, ...counts });
       }

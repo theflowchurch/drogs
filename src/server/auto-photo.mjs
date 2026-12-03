@@ -19,7 +19,37 @@ const examplesFile = new URL('../registration/uniform-examples.json', import.met
 const root = new URL('../../', import.meta.url);
 const jpeg = (bytes, size = 1024) => sharp(bytes).rotate().resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
 const picture = async (bytes, size) => ({ inline_data: { mime_type: 'image/jpeg', data: (await jpeg(bytes, size)).toString('base64') } });
+// Office, 3 Dec: OpenAI instead of Gemini when its key (sk-...) is the one saved. The same
+// requests are sent: questions about photos to a vision model (answers in JSON), and the
+// uniform edit to the image editor, with the person's photo first and the uniform examples after.
+const OPENAI = 'https://api.openai.com/v1';
+export const OPENAI_EDIT_MODEL = 'gpt-image-1', OPENAI_CHECK_MODEL = 'gpt-4o';
+export const isOpenAI = (key) => /^sk-/.test(String(key || '').trim());
+async function openai(fetcher, key, parts, generationConfig) {
+  const images = parts.filter((p) => p.inline_data), text = parts.filter((p) => p.text !== undefined).map((p) => p.text);
+  const fail = async (res) => { const data = await res.json().catch(() => ({})); return Error(`OpenAI ${res.status}: ${data?.error?.message || 'request failed'}`); };
+  if (generationConfig?.responseModalities?.includes('IMAGE')) {
+    const form = new FormData();
+    form.append('model', OPENAI_EDIT_MODEL);
+    images.forEach((p, i) => form.append('image[]', new Blob([Buffer.from(p.inline_data.data, 'base64')], { type: p.inline_data.mime_type }), `image-${i + 1}.jpg`));
+    form.append('prompt', `Image 1 is the PHOTO OF THE PERSON (keep this exact face and person). ${images.length > 1 ? `Images 2 to ${images.length} are UNIFORM EXAMPLES (clothing only, from other people; copy only the clothes). ` : ''}${text.filter((t) => !/^(PHOTO OF THE PERSON|UNIFORM EXAMPLES)/.test(t)).join('\n')}`);
+    form.append('size', '1024x1536');
+    form.append('quality', 'high');
+    form.append('input_fidelity', 'high');
+    const res = await fetcher(`${OPENAI}/images/edits`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(180000) });
+    if (!res.ok) throw await fail(res);
+    const data = await res.json();
+    return [{ inline_data: { data: data?.data?.[0]?.b64_json } }];
+  }
+  const content = parts.map((p) => (p.inline_data ? { type: 'image_url', image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } } : { type: 'text', text: p.text }));
+  const res = await fetcher(`${OPENAI}/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: OPENAI_CHECK_MODEL, messages: [{ role: 'user', content }], response_format: { type: 'json_object' }, temperature: 0 }), signal: AbortSignal.timeout(90000) });
+  if (!res.ok) throw await fail(res);
+  const data = await res.json();
+  return [{ text: data?.choices?.[0]?.message?.content || '' }];
+}
 async function gemini(fetcher, key, model, parts, generationConfig) {
+  if (isOpenAI(key)) return openai(fetcher, key, parts, generationConfig);
   const res = await fetcher(`${API}/${model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }), signal: AbortSignal.timeout(150000) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) throw Error(`Gemini ${res.status}: ${data?.error?.message || 'request failed'}`);
@@ -41,7 +71,7 @@ export async function editPortrait({ fetcher = fetch, key, photo, group, model =
   ], { responseModalities: ['IMAGE'] });
   const image = parts.find((p) => p.inlineData || p.inline_data);
   const b64 = image?.inlineData?.data || image?.inline_data?.data;
-  if (!b64) throw Error('Gemini returned no image');
+  if (!b64) throw Error('No image came back from the photo service');
   return Buffer.from(b64, 'base64');
 }
 // Whether the edited portrait still shows the same person as the upload.
@@ -113,7 +143,7 @@ export function needsAutoPhoto(r, refs = new Map()) {
 // The office's "Test the Gemini key" (19 Nov): one real small edit of an example
 // portrait, so the key is proven for image editing, not just accepted.
 export async function testGeminiKey({ fetcher = fetch, key }) {
-  if (!key) throw Error('No Gemini key is saved yet.');
+  if (!key) throw Error('No photo key (OpenAI or Gemini) is saved yet.');
   const examples = JSON.parse(await readFile(examplesFile, 'utf8'));
   const photo = await readFile(new URL(examples['pastor-male-ud'][0], root));
   const edited = await editPortrait({ fetcher, key, photo: await sharp(photo).resize({ width: 400 }).toBuffer(), group: 'pastor-male-ud' });
@@ -142,11 +172,11 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
     await persistState(conn, before, after);
   });
   async function process(r) {
-    if (!config.geminiKey || running.has(r.userId)) return 'skipped';
+    if (!config.photoKey || running.has(r.userId)) return 'skipped';
     const src = sourceFor(r, refs), group = groupOf(r, refs);
     if (!src || !group) return 'skipped';
     running.add(r.userId);
-    const { source, ours } = src, key = config.geminiKey;
+    const { source, ours } = src, key = config.photoKey;
     const tries = (r.autoPhotoSource === source && r.autoPhotoGroup === group ? Number(r.autoPhotoTries || 0) : 0) + 1;
     // Only while the person's photo and details are still the ones looked at.
     const still = (x) => (sourceFor(x, refs)?.source === source && groupOf(x, refs) === group);
@@ -191,18 +221,18 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
       // Same first name or surname under the same bishop: compared by face only (2 Dec).
       const faces = faceCandidates(state, list, r).filter((p) => !found.includes(p) && !(r.notSameAs || []).includes(p.id));
       let match = null;
-      if ((found.length || faces.length) && config.geminiKey && r.data.photo) {
+      if ((found.length || faces.length) && config.photoKey && r.data.photo) {
         const upload = await storage.bytes(r.data.photo).catch(() => null);
         for (const p of [...found, ...faces]) {
           if (!upload || !(p.image || p.photo)) continue;
           const ours = p.photo ? await storage.bytes(p.photo).catch(() => null) : await readFile(new URL(p.image, root)).catch(() => null);
-          if (ours && await tried(samePersonPhotos({ fetcher, key: config.geminiKey, a: ours, b: upload }), false)) { match = p; break; }
+          if (ours && await tried(samePersonPhotos({ fetcher, key: config.photoKey, a: ours, b: upload }), false)) { match = p; break; }
         }
       }
       if (!match && !broken) match = clearMatch(found, r); // office, 22 Nov: one clear match is linked without the photo check
       // Both names changed (2 Dec): search everyone under the same bishop by face; a match is for the office.
       let faceOnly = null;
-      if (!match && !broken && config.geminiKey && r.data.photo) {
+      if (!match && !broken && config.photoKey && r.data.photo) {
         const upload = await storage.bytes(r.data.photo).catch(() => null);
         const seen = new Set([...found, ...faces].map((p) => p.id));
         const rest = sameBishopRecords(state, list, r).filter((p) => !seen.has(p.id) && !(r.notSameAs || []).includes(p.id));
@@ -211,8 +241,8 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
           const bytes = await Promise.all(group.map((p) => (p.photo ? storage.bytes(p.photo) : readFile(new URL(p.image, root))).catch(() => null)));
           const usable = group.filter((_, k) => bytes[k]), photos = bytes.filter(Boolean);
           if (!photos.length) continue;
-          const k = await tried(sameFaceAmong({ fetcher, key: config.geminiKey, a: upload, others: photos }), -1);
-          if (k >= 0 && await tried(samePersonPhotos({ fetcher, key: config.geminiKey, a: photos[k], b: upload }), false)) faceOnly = usable[k];
+          const k = await tried(sameFaceAmong({ fetcher, key: config.photoKey, a: upload, others: photos }), -1);
+          if (k >= 0 && await tried(samePersonPhotos({ fetcher, key: config.photoKey, a: photos[k], b: upload }), false)) faceOnly = usable[k];
         }
       }
       if (broken && !match) break; // Gemini is refusing: stop here and try everyone again at the next sweep
@@ -240,7 +270,7 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
       const first = await transaction(pool, (conn) => readState(conn, true));
       await checkDuplicates(first, [...overlayReferences(references, first), ...(first.extraReferences || [])]).catch((e) => logger.error('Duplicate check failed:', e?.message || e));
     }
-    if (!config.geminiKey) return { done: 0 };
+    if (!config.photoKey) return { done: 0 };
     const state = await transaction(pool, (conn) => readState(conn, true));
     refs = new Map(overlayReferences(references, state).map((p) => [p.id, p])); // with the office's own edits and photos
     const due = state.registrations.filter((r) => r.year === state.year && needsAutoPhoto(r, refs));
