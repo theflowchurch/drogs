@@ -1886,7 +1886,7 @@ function Participant({
         <div>
           <span className="reg-eyebrow">{state.year} / MY PROFILE</span>
           <h1>My profile</h1>
-          <p>Your place on the Roll of Good Standing. You can update your details at any time.</p>
+          <p>{waiting ? "Your bishop has not confirmed you yet. You can make your payment and update your details while you wait." : "Your place on the Roll of Good Standing. You can update your details at any time."}</p>
         </div>
         {current.status === "unclaimed" ? <Badge status="pending">Waiting for your bishop to confirm</Badge> : <Badge status={current.status} />}
       </div>
