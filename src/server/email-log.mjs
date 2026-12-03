@@ -9,17 +9,26 @@ import { isLimitError, pack, unpack } from './outbox.mjs';
 const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0/O, 1/I/L: easy to read off a screenshot
 export const newRef = () => `KC-${Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join('')}`;
 export const REF_PATTERN = /\bKC-?([2-9A-HJKMNP-Z]{6})\b/i;
-export const normalRef = (text) => { const m = String(text || '').toUpperCase().replace(/[\s·]/g, '').match(/KC-?([2-9A-HJKMNP-Z]{6})/); return m ? `KC-${m[1]}` : ''; };
+export const normalRef = (text) => { const t = String(text || '').toUpperCase().replace(/[\s·]/g, ''); const m = t.match(/KC-?([2-9A-HJKMNP-Z]{6})/) || t.match(/^([2-9A-HJKMNP-Z]{6})$/); return m ? `KC-${m[1]}` : ''; };
+// What the office typed, as a code (six letters or digits, with or without "KC-"), or ''.
+export const codeOf = (text) => (/^\s*(KC-?)?[A-Z0-9]{6}\s*$/i.test(text || '') ? String(text).trim().toUpperCase().replace(/^KC-?/, '') : '');
+const ALIKE = ['EF', 'QO0D', 'B8', 'S5', 'Z2', 'G6', 'MNW', 'UV', 'HK', 'PR', 'T7', 'YV', 'CG', 'X4', 'A4', 'J3', 'I1L'];
+// Two codes that look the same on a blurred screenshot have the same shape.
+export const shape = (code) => [...String(code).toUpperCase().replace(/^KC-?/, '')].map((c) => ALIKE.find((g) => g.includes(c))?.[0] || c).join('');
 const DAY = 86400000, KEEP_BODY = 14 * DAY, MAX_RETRIES = 3;
 // Sign-in, reset and email-change codes are never kept: only that a code was sent.
 const isPrivate = (m) => Boolean(m._private) || /\bcode\b/i.test(m.subject || '');
-// The code at the foot of the email (brandedMail leaves a mark for it) and at the end of the text.
+// Office, 3 Dec: the code is not labelled and not where anyone looks: six faint characters
+// in the corner of the dark banner at the top (in nearly every screenshot), and the last
+// line of the plain-text version. The log keeps it as KC-XXXXXX.
+export const shortRef = (ref) => String(ref).replace(/^KC-/, '');
 export function stamp(message, ref) {
-  const line = `Ref: ${ref}`;
+  const code = shortRef(ref);
+  const mark = `<div style="text-align:right;font:11px/1 Menlo,Consolas,monospace;letter-spacing:2px;color:#3b5c7a;margin-top:6px">${code}</div>`;
   return {
     ...message,
-    text: message.text ? `${message.text}\n\n${line}` : message.text,
-    html: message.html ? (message.html.includes('<!--kc-ref-->') ? message.html.replace('<!--kc-ref-->', ` · ${line}`) : `${message.html}<p style="font-size:12px;color:#6a7283">${line}</p>`) : message.html,
+    text: message.text ? `${message.text}\n\n${code}` : message.text,
+    html: message.html ? (message.html.includes('<!--kc-ref-->') ? message.html.replace('<!--kc-ref-->', mark) : `${message.html}<p style="font-size:10px;color:#c9ced8">${code}</p>`) : message.html,
   };
 }
 // What Resend says happened, in the office's words. Later news never goes backwards.
@@ -98,21 +107,32 @@ export function createEmailLog({ pool, send, resendKey = () => '', fetcher = fet
     }
     return { seen, changed };
   }
-  // The office's search: a reference code, an email address, a name's address, or words of the subject.
+  // The office's search: a code from a screenshot, an email address, a name's address, or
+  // words of the subject. A code read off a blurred screenshot can be a letter out (F/E,
+  // Q/O/0, B/8…): codes that differ only by look-alike characters are possible matches.
   async function search({ q = '', status = '', limit = 200, emails = [] } = {}) {
-    const ref = normalRef(q), where = [], args = [];
-    if (ref) { where.push('ref=?'); args.push(ref); }
-    else if (q.trim()) {
-      const like = `%${q.trim().toLowerCase()}%`;
-      const parts = ['LOWER(to_addr) LIKE ?', 'LOWER(subject) LIKE ?']; args.push(like, like);
-      if (emails.length) { parts.push(`LOWER(to_addr) IN (${emails.map(() => '?').join(',')})`); args.push(...emails.map((e) => e.toLowerCase())); }
-      where.push(`(${parts.join(' OR ')})`);
+    const text = q.trim(), code = codeOf(text), where = [], args = [];
+    let possible = false;
+    const either = [];
+    if (code) {
+      const [all] = await pool.query('SELECT ref FROM dr_email_log');
+      const exact = all.some((r) => r.ref === `KC-${code}`);
+      const refs = exact ? [`KC-${code}`] : all.map((r) => r.ref).filter((ref) => shape(ref) === shape(code));
+      possible = !exact && refs.length > 0;
+      if (refs.length) { either.push(`ref IN (${refs.map(() => '?').join(',')})`); args.push(...refs); }
     }
+    // A six-letter word may be a name as well as a code ("Dennis"): both are searched.
+    if (text && !(code && /\d|^KC/i.test(text))) {
+      const like = `%${text.toLowerCase()}%`;
+      either.push('LOWER(to_addr) LIKE ?', 'LOWER(subject) LIKE ?'); args.push(like, like);
+      if (emails.length) { either.push(`LOWER(to_addr) IN (${emails.map(() => '?').join(',')})`); args.push(...emails.map((e) => e.toLowerCase())); }
+    }
+    if (text) where.push(either.length ? `(${either.join(' OR ')})` : '1=0');
     if (status === 'problem') where.push(`status IN (${[...FINAL_BAD, 'marked as spam'].map(() => '?').join(',')})`), args.push(...FINAL_BAD, 'marked as spam');
     else if (status === 'waiting') where.push("status IN ('waiting','sending again','delayed')");
     const [rows] = await pool.query(`SELECT ref,created_at,updated_at,to_addr,subject,status,detail,tries,retries FROM dr_email_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ${Math.min(Number(limit) || 200, 500)}`, args);
     const [[counts]] = await pool.query(`SELECT COUNT(*) AS total, SUM(status='arrived') AS arrived, SUM(status IN ('bounced','failed','blocked by Resend','not sent','marked as spam')) AS problems FROM dr_email_log`);
-    return { rows: rows.map((r) => ({ ...r, created_at: Number(r.created_at), updated_at: Number(r.updated_at) })), counts: { total: Number(counts.total || 0), arrived: Number(counts.arrived || 0), problems: Number(counts.problems || 0) } };
+    return { code, possible, rows: rows.map((r) => ({ ...r, created_at: Number(r.created_at), updated_at: Number(r.updated_at) })), counts: { total: Number(counts.total || 0), arrived: Number(counts.arrived || 0), problems: Number(counts.problems || 0) } };
   }
   // Kept emails are forgotten after 14 days; the line in the log stays.
   const forget = () => pool.execute('UPDATE dr_email_log SET message=NULL WHERE message IS NOT NULL AND created_at<?', [now() - KEEP_BODY]);

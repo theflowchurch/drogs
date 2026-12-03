@@ -16,7 +16,7 @@ import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
 import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
-import { verifyWebhook, normalRef } from './email-log.mjs';
+import { verifyWebhook, codeOf, shape } from './email-log.mjs';
 import { accountRef } from '../registration/account-ref.mjs';
 import { HttpError, emailAddress, sessionCookie, officeDoor, rateLimit, digest, checkPassword } from './auth.mjs';
 import { randomInt } from 'node:crypto';
@@ -578,10 +578,10 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const emails = words && words.length > 2 ? [...names].filter(([, n]) => normalName(n).includes(words)).map(([e]) => e).slice(0, 200) : [];
         const found = await emailLog.search({ q, status: url.searchParams.get('status') || '', emails });
         // A code from a screenshot of someone's account pages (office, 3 Dec): whose account it is.
-        const code = normalRef(q);
+        const code = codeOf(q);
         let account = null;
         if (code) {
-          const p = state.profiles.find((x) => accountRef(x.id) === code);
+          const p = state.profiles.find((x) => accountRef(x.id) === `KC-${code}`) || state.profiles.find((x) => shape(accountRef(x.id)) === shape(code));
           if (p) { const r = state.registrations.filter((x) => x.userId === p.id).sort((a, b) => b.year - a.year)[0]; account = { name: r?.data ? `${titleFor(r.data)} ${r.data.name || ''}`.trim() : (p.name || ''), email: r?.data?.email || p.email || '', role: r?.data?.role || p.role || '' }; }
         }
         return json({ ...found, account, rows: found.rows.map((r) => ({ ...r, name: names.get(String(r.to_addr).toLowerCase()) || '' })), webhook: Boolean(config.resendWebhookSecret), readingResend: !emailLog.syncBlocked(), synced });

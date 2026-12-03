@@ -1268,7 +1268,7 @@ export default function RegistrationApp({
                 </>
               )}
             </fieldset>
-            {!office && actor?.id && <p className="reg-account-ref">Ref: {accountRef(actor.id)}</p>}{/* office, 3 Dec: traces a screenshot to the account */}
+            {!office && actor?.id && <p className="reg-account-ref" aria-hidden="true">{accountRef(actor.id).replace(/^KC-/, "")}</p>}{/* office, 3 Dec: traces a screenshot to the account */}
           </main>
           <HelpButton actor={actor} run={run} />
         </div>

@@ -4465,4 +4465,4 @@ input[type="date"] {
   .reg-email-row > span:nth-child(3) { grid-column: 1 / -1; }
 }
 /* A member's own reference code, quietly at the foot of their account pages (office, 3 Dec). */
-.reg-account-ref { margin: 28px 0 0; text-align: right; font: 11px/1.4 ui-monospace, Menlo, monospace; color: #8a92a3; letter-spacing: .04em; }
+.reg-account-ref { margin: 28px 0 0; text-align: right; font: 10px/1.4 ui-monospace, Menlo, monospace; color: #c3c8d2; letter-spacing: .06em; user-select: none; }

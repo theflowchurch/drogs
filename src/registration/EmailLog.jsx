@@ -7,7 +7,7 @@ import { gmtDateTime } from "./format.mjs";
 // foot. A screenshot's code, typed here, shows who that email was really sent to.
 const TONE = { arrived: "ok", sent: "neutral", waiting: "wait", "sending again": "wait", delayed: "wait", bounced: "bad", failed: "bad", "blocked by Resend": "bad", "not sent": "bad", "marked as spam": "bad", cancelled: "bad" };
 const WORDS = { arrived: "Arrived", sent: "Sent", waiting: "Waiting to send", "sending again": "Sending again", delayed: "Delayed", bounced: "Bounced", failed: "Failed", "blocked by Resend": "Blocked by Resend", "not sent": "Not sent", "marked as spam": "Marked as spam", cancelled: "Cancelled" };
-const isRef = (q) => /^\s*KC-?[2-9A-HJKMNP-Z]{6}\s*$/i.test(q);
+const isRef = (q) => /^\s*(KC-?)?[A-Z0-9]{6}\s*$/i.test(q) && /\d|^\s*KC/i.test(q);
 
 export default function EmailLog({ run }) {
   const [q, setQ] = useState(""), [status, setStatus] = useState(""), [data, setData] = useState(null), [busy, setBusy] = useState(false);
@@ -24,9 +24,9 @@ export default function EmailLog({ run }) {
     <div className="reg-email-log">
       <section className="reg-card">
         <h2>Emails</h2>
-        <p className="reg-small">Every email the site sends has a reference code at the bottom, like <b>KC-7F3Q2M</b>. If someone shows you a screenshot of one of our emails, type its code here to see who it was really sent to and when. Members also see their own code at the bottom of their account pages, so a code from a screenshot of an account shows whose account it is. You can also search by name, email address or subject.</p>
+        <p className="reg-small">Every email the site sends carries its own six-character code, unlabelled and faint, in the <b>top-right corner of the dark blue banner</b> (for example <b>7F3Q2M</b>). Members also have one, in faint grey at the <b>bottom-right of their account pages</b>. Type a code from a screenshot here to see whose email or account it came from. You can also search by name, email address or subject. (Zoom in on the screenshot and turn up the brightness to read it.)</p>
         <div className="reg-email-search">
-          <input type="search" placeholder="Reference code, name, email or subject" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search emails" />
+          <input type="search" placeholder="Code, name, email or subject" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search emails" />
           <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Show">
             <option value="">All emails</option>
             <option value="problem">Did not arrive</option>
@@ -48,8 +48,9 @@ export default function EmailLog({ run }) {
       </section>
       {single && (
         <section className="reg-card reg-email-found">
-          <span className="reg-eyebrow">{single.ref}</span>
-          <h3>This email was sent to {single.name || single.to_addr}</h3>
+          <span className="reg-eyebrow">{single.ref.replace(/^KC-/, "")}</span>
+          <h3>{data.possible ? "Possible match: " : ""}This email was sent to {single.name || single.to_addr}</h3>
+          {data.possible && <p className="reg-small">No email has exactly that code; this one differs only by letters that look alike on a blurred picture.</p>}
           <p>{single.name ? <>{single.to_addr} · </> : null}{gmtDateTime(single.created_at)}</p>
           <p><b>{single.subject}</b></p>
           <p><span className={`reg-email-status ${TONE[single.status] || "neutral"}`}>{WORDS[single.status] || single.status}</span>{single.detail ? ` ${single.detail}` : ""}</p>
@@ -57,13 +58,14 @@ export default function EmailLog({ run }) {
       )}
       {isRef(q) && data?.account && (
         <section className="reg-card reg-email-found">
-          <span className="reg-eyebrow">{q.trim().toUpperCase()}</span>
+          <span className="reg-eyebrow">{q.trim().toUpperCase().replace(/^KC-?/, "")}</span>
           <h3>This code belongs to the account of {data.account.name || data.account.email}</h3>
           <p>{data.account.email}</p>
           <p className="reg-small">It is shown at the bottom of every page when they are signed in, so a screenshot with this code was taken in their account.</p>
         </section>
       )}
       {isRef(q) && data && !rows.length && !data.account && <section className="reg-card"><p><b>No email or account has this code.</b> Either the code was changed, or the picture did not come from us.</p></section>}
+      {!single && data?.possible && <p className="reg-small"><b>No email has exactly that code.</b> These differ only by letters that look alike on a blurred picture.</p>}
       {!single && rows.length > 0 && (
         <div className="reg-email-table" role="table" aria-label="Emails sent">
           <div className="reg-email-row head" role="row"><span>Sent (GMT)</span><span>To</span><span>Email</span><span>Status</span><span>Code</span></div>
@@ -73,7 +75,7 @@ export default function EmailLog({ run }) {
               <span>{r.name ? <><b>{r.name}</b><br /></> : null}<small>{r.to_addr}</small></span>
               <span>{r.subject}{r.detail ? <><br /><small>{r.detail}</small></> : null}</span>
               <span><span className={`reg-email-status ${TONE[r.status] || "neutral"}`}>{WORDS[r.status] || r.status}</span>{r.retries ? <small> · sent again {r.retries}×</small> : null}</span>
-              <span className="reg-email-ref">{r.ref}</span>
+              <span className="reg-email-ref">{r.ref.replace(/^KC-/, "")}</span>
             </div>
           ))}
         </div>
