@@ -24,7 +24,7 @@ export default function EmailLog({ run }) {
     <div className="reg-email-log">
       <section className="reg-card">
         <h2>Emails</h2>
-        <p className="reg-small">Every email the site sends has a reference code at the bottom, like <b>KC-7F3Q2M</b>. If someone shows you a screenshot of one of our emails, type its code here to see who it was really sent to and when. You can also search by name, email address or subject.</p>
+        <p className="reg-small">Every email the site sends has a reference code at the bottom, like <b>KC-7F3Q2M</b>. If someone shows you a screenshot of one of our emails, type its code here to see who it was really sent to and when. Members also see their own code at the bottom of their account pages, so a code from a screenshot of an account shows whose account it is. You can also search by name, email address or subject.</p>
         <div className="reg-email-search">
           <input type="search" placeholder="Reference code, name, email or subject" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search emails" />
           <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Show">
@@ -55,7 +55,15 @@ export default function EmailLog({ run }) {
           <p><span className={`reg-email-status ${TONE[single.status] || "neutral"}`}>{WORDS[single.status] || single.status}</span>{single.detail ? ` ${single.detail}` : ""}</p>
         </section>
       )}
-      {isRef(q) && data && !rows.length && <section className="reg-card"><p><b>No email with this code was sent by the site.</b> Either the code was changed, or the email did not come from us.</p></section>}
+      {isRef(q) && data?.account && (
+        <section className="reg-card reg-email-found">
+          <span className="reg-eyebrow">{q.trim().toUpperCase()}</span>
+          <h3>This code belongs to the account of {data.account.name || data.account.email}</h3>
+          <p>{data.account.email}</p>
+          <p className="reg-small">It is shown at the bottom of every page when they are signed in, so a screenshot with this code was taken in their account.</p>
+        </section>
+      )}
+      {isRef(q) && data && !rows.length && !data.account && <section className="reg-card"><p><b>No email or account has this code.</b> Either the code was changed, or the picture did not come from us.</p></section>}
       {!single && rows.length > 0 && (
         <div className="reg-email-table" role="table" aria-label="Emails sent">
           <div className="reg-email-row head" role="row"><span>Sent (GMT)</span><span>To</span><span>Email</span><span>Status</span><span>Code</span></div>

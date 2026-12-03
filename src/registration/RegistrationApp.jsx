@@ -95,6 +95,7 @@ import { portraitStyle } from "../runtime/portrait-framing";
 import PortraitImage from './PortraitImage';
 import { shortDateTime, longDate, gmtDateTime } from "./format.mjs";
 import EmailLog from "./EmailLog.jsx";
+import { accountRef } from "./account-ref.mjs";
 import { checkAttire, expectedAttire } from "./attire-check.mjs";
 import DataExport from "./DataExport.jsx";
 import people from "./public-people.json"; // without the people the office deleted or hid (29 Nov)
@@ -1267,6 +1268,7 @@ export default function RegistrationApp({
                 </>
               )}
             </fieldset>
+            {!office && actor?.id && <p className="reg-account-ref">Ref: {accountRef(actor.id)}</p>}{/* office, 3 Dec: traces a screenshot to the account */}
           </main>
           <HelpButton actor={actor} run={run} />
         </div>

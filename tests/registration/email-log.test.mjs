@@ -85,3 +85,18 @@ test('the log: codes kept, failed emails sent again with the same code, bounces 
     assert.equal((await log.search({ q: 'Maurice', emails: ['maurice@example.com'] })).rows.length, 1);
   } finally { await pool.end(); await root.query(`DROP DATABASE ${db}`); await root.end(); }
 });
+
+test('a member always sees the same code for their account, in the email codes\' letters', async () => {
+  const { accountRef } = await import('../../src/registration/account-ref.mjs');
+  assert.equal(accountRef('u-123'), accountRef('u-123'));
+  assert.notEqual(accountRef('u-123'), accountRef('u-124'));
+  const codes = new Set(Array.from({ length: 5000 }, (_, i) => accountRef(`user-${i}`)));
+  assert.ok(codes.size > 4990); // practically never two accounts with one code
+  for (const c of codes) assert.equal(normalRef(c), c);
+});
+
+test('the good-standing email says nothing about screenshots', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../../src/server/api.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /screenshot of it/i);
+});
