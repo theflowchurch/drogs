@@ -2477,10 +2477,18 @@ export function publicRoll(state, people, year = state.year) {
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+// Office, 3 Dec: a pastor whose bishop has not yet confirmed them sees only their own
+// waiting message, payment and "Edit my details": no Roll of Good Standing and no one
+// else's details. Bishops' names stay, so they can still correct which bishop they chose.
+export function awaitingBishop(state, actorId) {
+  const r = (state.registrations || []).find((x) => x.userId === actorId && x.year === state.year);
+  return Boolean(r && r.data?.role === "pastor" && ["unclaimed", "pending"].includes(r.status));
+}
 export function visibleState(state, actor, references, people = references) {
   // A floating pastor is shown only to the bishop they named (and the office).
   const me = state.profiles.find((p) => p.id === actor.id);
   const archbishop = !actor.office && isArchbishop(state, actor.id);
+  const waiting = !actor.office && awaitingBishop(state, actor.id);
   const scope = (r) =>
     actor.office ||
     r.userId === actor.id ||
@@ -2502,8 +2510,9 @@ export function visibleState(state, actor, references, people = references) {
       (r) => actor.office || r.bishopId === actor.id,
     ),
     audit: state.audit.filter((r) => actor.office || r.actor === actor.id),
-    directory: actor.office ? directoryFor(state, references) : directoryFor(state, references).map(scrubContacts),
-    roll: publicRoll(state, people),
+    directory: actor.office ? directoryFor(state, references) : directoryFor(state, references).filter((p) => !waiting || p.role === "bishop").map(scrubContacts),
+    roll: waiting ? [] : publicRoll(state, people),
+    waitingForBishop: waiting,
     bishops: registeredBishops(state),
     catalog: catalogOf(state),
     fees: feesOf(state),

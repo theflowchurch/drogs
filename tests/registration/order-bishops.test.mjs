@@ -425,3 +425,25 @@ test('Admin directory: each confirmed pastor carries the time they were confirme
   const { gmtDateTime } = await import('../../src/registration/format.mjs');
   assert.equal(gmtDateTime('2026-11-29T10:30:00.000Z'), '29 Nov 2026 at 10:30 GMT');
 });
+
+// Office, 3 Dec: a pastor waiting for their bishop sees no roll and no one else's details.
+test('a pastor waiting for their bishop gets no roll and only bishops in the directory', async () => {
+  const { emptyState, visibleState, awaitingBishop } = await import('../../src/registration/model.mjs');
+  const s = emptyState();
+  const refs = [{ id: 'B1', role: 'bishop', name: 'Glen Opoku', title: 'Bishop' }, { id: 'P1', role: 'pastor', name: 'Ama Mensah', title: 'Pastor', email: 'ama@example.com' }];
+  s.profiles.push({ id: 'kofi', role: 'pastor', name: 'Kofi Boateng' }, { id: 'esi', role: 'pastor', name: 'Esi Owusu' });
+  s.registrations.push(
+    { userId: 'kofi', year: s.year, status: 'unclaimed', data: { role: 'pastor', name: 'Kofi Boateng', bishopId: 'B1' } },
+    { userId: 'esi', year: s.year, status: 'confirmed', payment: 'verified', data: { role: 'pastor', name: 'Esi Owusu', bishopId: 'B1' } },
+  );
+  assert.equal(awaitingBishop(s, 'kofi'), true);
+  assert.equal(awaitingBishop(s, 'esi'), false);
+  const kofi = visibleState(s, { id: 'kofi' }, refs);
+  assert.equal(kofi.waitingForBishop, true);
+  assert.deepEqual(kofi.roll, []);
+  assert.deepEqual(kofi.directory.map((p) => p.id), ['B1']); // can still pick the right bishop
+  const esi = visibleState(s, { id: 'esi' }, refs);
+  assert.equal(esi.waitingForBishop, false);
+  assert.ok(esi.directory.some((p) => p.id === 'P1'));
+  assert.equal(visibleState(s, { id: 'o', office: true }, refs).waitingForBishop, false);
+});

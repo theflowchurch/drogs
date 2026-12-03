@@ -82,6 +82,7 @@ import {
   claimDaysLeft,
   orderChoicesOf,
   memberWarnings,
+  awaitingBishop,
 } from "./model.mjs";
 import {
   currencyFor,
@@ -785,7 +786,7 @@ export default function RegistrationApp({
         "Registration",
         // Bishops: To do sits next to My profile so it is in view on a phone too.
         ...(profile?.role === "bishop" && current && !["draft", "denied"].includes(current.status) ? ["To do"] : []),
-        ...(current && current.status !== "draft" ? ROLL_TABS : []),
+        ...(current && current.status !== "draft" && !awaitingBishop(state, actor?.id) ? ROLL_TABS : []), // not while waiting for their bishop (office, 3 Dec)
         ...(profile?.role === "bishop" && current && !["draft", "denied"].includes(current.status)
           ? ["My pastors"]
           : []),
@@ -861,6 +862,7 @@ export default function RegistrationApp({
         </a>
         {/* Office, 20 Nov: on the bishops' and pastors' sign-up, Kuriake Castle's logo beside the title. */}
         {fellowship && <div className="kc-side-logo reg-fellowship-kc"><img src={`${base}/assets/brand/castle-logo-white.png`} alt="Kuriake Castle" width="1200" height="464"/><span>Kuriake Castle</span></div>}
+        {gate && actor?.id && !office && <span className="reg-header-ref" aria-hidden="true">{accountRef(actor.id).replace(/^KC-/, "")}</span>}{/* office, 3 Dec: also in a screenshot of the top of the page */}
         <div className="reg-header-right">
           {gate && actor ? (
             <button className="reg-text" onClick={logout}>
@@ -1850,6 +1852,7 @@ function Participant({
       />
     );
   const bishop = state.directory.find((b) => b.id === current.data.bishopId);
+  const waiting = awaitingBishop(state, current.userId); // office, 3 Dec: only the waiting message, payment and editing
   // Right after finishing: one confirmation card, then the profile (which is also what every later sign-in shows).
   if (startedHere && !viewedProfile)
     return (
@@ -1889,6 +1892,7 @@ function Participant({
       </div>
       <div className="reg-status-layout">
         <section className="reg-card">
+          {!waiting && <>
           <div className="reg-profile-hero">
             <Media
               path={(!current.photoByOffice && current.autoPhoto) || current.data.photo}
@@ -1932,6 +1936,7 @@ function Participant({
               </div>
             )}
           </dl>
+          </>}
           {(!inGoodStanding(current) || current.resubmit) && (
           <div className={`reg-status-message ${current.status === "unclaimed" || current.status === "confirmed" ? "pending" : current.status}`}>
             <h3>
@@ -1991,7 +1996,7 @@ function Participant({
             </Dialog>
           )}
           {current?.publicAt && Date.parse(current.publicAt) > Date.now() && <p className="reg-pending-public" role="status">Your latest changes will appear on the public pages at <b>{new Date(current.publicAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b>. Until then you can still correct them.</p>}
-          <MyActivity state={state} actor={actor} />
+          {!waiting && <MyActivity state={state} actor={actor} />}
         </section>
         <Payment
           current={current}
