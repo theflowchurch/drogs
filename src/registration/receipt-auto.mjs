@@ -1,7 +1,7 @@
 // Office, 2 Dec: a receipt from a money-transfer app (or Mobile Money) is confirmed
 // automatically, like a Paystack payment, when everything on it agrees:
 //  1. an amount on the receipt matches the commitment (in any currency, at today's rate);
-//  2. a date on the receipt falls between the day their registration came in and the
+//  2. a date on the receipt, if it has one, falls between the day their registration came in and the
 //     day they sent the receipt;
 //  3. the transaction number they typed is long enough to be a real one and was never
 //     used before; and the same receipt was never sent before by someone else.
@@ -47,12 +47,13 @@ const DAY = 86400000;
 // usd: the commitment in US dollars. rates: units per US dollar (open.er-api.com).
 // startedAt: when their registration came in. sentAt: when they sent the receipt.
 // used: whether this transaction number or this same receipt was sent before.
-// The rate they were shown when they registered (ratesThen) counts, and so does today's.
+// Office, 3 Dec: the amount is checked at the rate they were given when they signed up
+// (ratesThen); today's rate is used only for a registration from before that rate was kept.
 export const keptRates = (rates) => rates ? Object.fromEntries(CODES.filter((c) => Number(rates[c]) > 0).map((c) => [c, Number(rates[c])])) : null;
 export function checkReceipt({ text = '', transactionId = '', usd = 0, rates = null, ratesThen = null, startedAt, sentAt = Date.now(), usedBefore = false, sameReceiptBefore = false }) {
   const problems = [];
   const amounts = receiptAmounts(text);
-  const matches = (a) => [ratesThen, rates].some((table) => {
+  const matches = (a) => [ratesThen || rates].some((table) => {
     const rate = a.currency === 'USD' ? 1 : Number(table?.[a.currency]);
     if (!rate) return false;
     const inUsd = a.value / rate;
@@ -61,7 +62,9 @@ export function checkReceipt({ text = '', transactionId = '', usd = 0, rates = n
   if (!usd || !amounts.some(matches)) problems.push(amounts.length ? `The amount on the receipt does not match the $${usd} commitment.` : 'No amount could be read on the receipt.');
   const from = Date.parse(startedAt || '') - 3 * DAY, to = Number(sentAt) + DAY;
   const dates = receiptDates(text);
-  if (!dates.some((d) => d >= from && d <= to)) problems.push(dates.length ? 'The date on the receipt is not between their registration and the day they sent it.' : 'No date could be read on the receipt.');
+  // Office, 3 Dec: many receipts from Ghana carry no date, so no date is fine; a date that
+  // is there must fall between their registration and the day they sent the receipt.
+  if (dates.length && !dates.some((d) => d >= from && d <= to)) problems.push('The date on the receipt is not between their registration and the day they sent it.');
   const id = squash(transactionId);
   if (id.length < MIN_TRANSACTION_CHARS) problems.push(`The transaction number is too short (${id.length} characters; at least ${MIN_TRANSACTION_CHARS}).`);
   if (usedBefore) problems.push('This transaction number was used before.');
