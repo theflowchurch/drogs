@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { uniformGroup, uniformPrompt, UNIFORMS } from '../registration/uniforms.mjs';
-import { titleFor, recordTitle, overlayReferences, likelyRecords, faceCandidates, sameBishopRecords, applyAction, recordMoved, namesAlike } from '../registration/model.mjs';
+import { titleFor, recordTitle, overlayReferences, likelyRecords, faceCandidates, sameBishopRecords, applyAction, namesAlike } from '../registration/model.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { applySettings } from './settings.mjs';
 
@@ -121,8 +121,8 @@ function sourceFor(r, refs) {
   const ref = r.data?.referenceId ? refs.get(r.data.referenceId) : null;
   if (ref?.photo && ref.photo !== r.data.photo) return null;
   if (r.photoByOffice) return null;
-  // Moved role or church (22 Nov): their own photo, not ours.
-  if (ref?.image && !recordMoved(r)) return { source: `asset:${ref.image}`, ours: true };
+  // Our portrait, also after a move (office, 3 Dec): it is checked against their uniform and re-edited if wrong.
+  if (ref?.image) return { source: `asset:${ref.image}`, ours: true };
   return r.data?.photo ? { source: r.data.photo, ours: false } : null;
 }
 // A sign-up with no title takes its record's (Rev., Lady Rev.) so a Reverend is never put in a pastor's suit (office, 29 Nov).

@@ -309,6 +309,9 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // never more than the two weeks they were promised.
   { id: 'back-to-one-week-2026-12-02', backToOneWeek: true },
   { id: 'office-moves-keep-photo-2026-12-03', officeMovesKeepPhoto: true },
+  // Office, 3 Dec: nobody shows their own upload after a move; the portrait we hold comes back
+  // (and is put in the right uniform by the photo service).
+  { id: 'moved-keep-our-portrait-2026-12-03', movedKeepPortrait: true },
   { id: 'name-changes-linked-2026-12-02', link: [
     { userId: 'decffd59-7e91-4c39-a341-54e0b6a1a422', referenceId: 'P3316' }, // Nora-M. Osei-Bonsu = Nora Mercy Osei-Bonsu
     { userId: 'b1f64bfb-049f-4113-9e27-371e6f791d2f', referenceId: 'P3379' }, // Godfried Osei-Boakye = Osei-Boakye Godfred
@@ -391,6 +394,13 @@ export function syncRoll(state, people, version) {
     next.registrations = (next.registrations || []).map(r => r.data?.referenceId === id ? officeMovedRecord({ ...r, data: { ...r.data, ...fields } }) : r);
   }
   // Office, 3 Dec: Bishop Sompa Osei's move was the office's; his edited portrait comes back.
+  if (fixes.some(f => f.movedKeepPortrait)) for (const [id, o] of Object.entries(next.overrides)) {
+    if (!o?.memberPhoto) continue;
+    const { memberPhoto, ...rest } = o;
+    const upload = (next.registrations || []).find((r) => r.data?.referenceId === id)?.data?.photo;
+    if (rest.photo && rest.photo === upload) delete rest.photo;
+    next.overrides[id] = rest;
+  }
   if (fixes.some(f => f.officeMovesKeepPhoto)) next.registrations = (next.registrations || []).map(r => ['BO21'].includes(r.data?.referenceId) ? officeMovedRecord({ ...r }) : r);
   if (fixes.some(f => f.flowAccra)) {
     const place = { city: FLOW_CITY, country: FLOW_COUNTRY };
@@ -954,7 +964,9 @@ function syncReference(state, r, { byOffice = false, changed = null } = {}) {
   const d = r.data;
   const owned = officeFields(state, id), wanted = changed && new Set(changed.map(referenceField));
   if (wanted?.has('denomination') || wanted?.has('organization')) wanted.add('group');
-  const moved = !byOffice && recordMoved(r);
+  // Office, 3 Dec: someone who moves church or role keeps the portrait we hold; the photo
+  // service puts it in the right uniform. Their own upload never replaces it.
+  const moved = false;
   const group = d.denomination ? groupOf(catalogOf(state), { ...d, group: '' }) : '';
   const blank = v => v === undefined || v === null || String(v).trim() === '';
   const values = { name: d.name, role: byOffice ? d.role : undefined, gender: d.gender, dob: d.dob, title: d.title || undefined, branch: d.church,
@@ -964,7 +976,7 @@ function syncReference(state, r, { byOffice = false, changed = null } = {}) {
   const fields = Object.fromEntries(Object.entries(values).filter(([k, v]) => !blank(v) && (!wanted || wanted.has(k) || (k === 'photo' && moved))));
   if (byOffice) for (const k of Object.keys(fields)) if (k !== 'photo') owned.add(k);
   const o = { ...(state.overrides?.[id] || {}), ...fields, _officeFields: [...owned] };
-  if (!byOffice) { if (moved) o.memberPhoto = true; else if (o.memberPhoto) { delete o.memberPhoto; if (o.photo === d.photo) delete o.photo; } }
+  if (!byOffice && o.memberPhoto) { delete o.memberPhoto; if (o.photo === d.photo) delete o.photo; }
   state.overrides = { ...(state.overrides || {}), [id]: o };
 }
 // Which record a linked person is, as it stood when they linked to it: so a later
@@ -1028,7 +1040,6 @@ export function overlayReferences(references, state) {
     if (o?.deleted || hidden.has(p.id)) continue;
     // Office, 19 Nov: a portrait of ours the office chose (e.g. a new bishop's red jacket).
     const image = typeof o?.image === 'string' && o.image.startsWith('assets/') ? { image: o.image } : {};
-    if (o?.memberPhoto && o.photo) image.image = ''; // moved role or church: their own photo (22 Nov)
     out.push(canonicalPerson(o ? { ...p, ...Object.fromEntries(REFERENCE_FIELDS.filter((f) => o[f] !== undefined).map((f) => [f, o[f]])), ...image } : p));
   }
   for (const p of state?.extraReferences || []) if (!hidden.has(p.id) && !overrides[p.id]?.deleted) out.push(canonicalPerson(p));
@@ -2404,7 +2415,7 @@ export function shownPhoto(reg, ref) {
   if (ref?.photo && !copiedUpload) return { photo: ref.photo, image: '' };
   // The automatic edit (19 Nov): a new person's upload, or our photo in the uniform of the details they gave.
   if (reg?.autoPhoto && !reg?.photoByOffice) return { photo: reg.autoPhoto, image: '' }; // any choice the office made wins
-  const ours = recordMoved(reg) ? '' : ref?.image || ''; // moved role or church: their own photo (22 Nov)
+  const ours = ref?.image || ''; // our portrait stays after a move (office, 3 Dec)
   if (ours && !officePicked) return { photo: '', image: ours };
   return { photo: reg?.data?.photo || '', image: ours };
 }
@@ -2596,8 +2607,7 @@ export function directoryPeople(state, references, year = state.year) {
       country: d?.country || p.country,
       denomination: d?.denomination || p.denomination,
       // The office's "which photo" choice applies everywhere, not only on the public roll.
-      ...(recordMoved(registration) && !p.photo ? { image: "" } : {}), // moved role or church: their own photo (22 Nov)
-      photo: p.photo || (p.image && !recordMoved(registration) && !(registration?.displayPhoto === "upload" && registration?.photoByOffice) ? "" : d?.photo || draftPhotos.get(p.id) || ""),
+      photo: p.photo || (p.image && !(registration?.displayPhoto === "upload" && registration?.photoByOffice) ? "" : d?.photo || draftPhotos.get(p.id) || ""),
       recorded: { email: state.contacts?.[p.id]?.email ?? p.email, phone: state.contacts?.[p.id]?.phone ?? p.phone },
       // Office, 29 Nov: a pastor is "claimed" only once their bishop confirmed them (a
       // sign-up still waiting is not), a bishop "registered" once they submitted.

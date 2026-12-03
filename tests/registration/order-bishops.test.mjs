@@ -21,7 +21,7 @@ test('church pages list the head bishop first', async () => {
   const people = [{ role: 'bishop', name: 'Aaron Able' }, { role: 'bishop', name: 'Frank Tawiah-Amissah' }, { role: 'bishop', name: 'Ben Brown' }];
   assert.deepEqual(ministerSections(people).bishops.map(p => p.name), ['Frank Tawiah-Amissah', 'Aaron Able', 'Ben Brown']);
 });
-test('22 Nov: a confirmed sign-up replaces the record\'s details; our photo stays unless role or church moved', async () => {
+test('22 Nov: a confirmed sign-up replaces the record\'s details; our photo stays, also after a move (3 Dec)', async () => {
   const { applyAction, applyDueChanges, emptyState, overlayReferences, shownPhoto, validateProfile } = await import('../../src/registration/model.mjs');
   const actor = { id: 'u1', email: 'a@example.com' };
   const refs = [{ id: 'B1', role: 'bishop', name: 'Ama Bishop', organization: 'First Love', denomination: 'First Love Church', city: 'Tema', branch: 'Old Branch', image: 'assets/portraits/B1.webp' }];
@@ -39,14 +39,13 @@ test('22 Nov: a confirmed sign-up replaces the record\'s details; our photo stay
   assert.equal(rec().yearConsecrated, '2019');
   assert.equal(rec().image, 'assets/portraits/B1.webp', 'same role and church: our portrait stays');
   assert.equal(shownPhoto(s.registrations[0], rec()).image, 'assets/portraits/B1.webp');
-  // moved to another church: their own photo
+  // moved to another church (3 Dec): our portrait stays; the photo service fixes the uniform
   s.catalog = { organizations: ['First Love'], denominations: { 'First Love': ['First Love Church', 'Go Church'] } };
   s = applyAction(s, actor, 'update', { denomination: 'Go Church', photoConfirmed: true }, undefined, refs);
   applyDueChanges(s, Date.now() + 10 * 60 * 1000); // updates go live 5 minutes after saving
   assert.equal(rec().denomination, 'Go Church');
-  assert.equal(rec().image, '', 'moved: not our portrait');
-  assert.equal(rec().photo, 'u1/portrait/a.webp');
-  assert.equal(shownPhoto(s.registrations[0], rec()).photo, 'u1/portrait/a.webp');
+  assert.equal(rec().image, 'assets/portraits/B1.webp', 'moved: our portrait stays');
+  assert.deepEqual(shownPhoto(s.registrations[0], rec()), { photo: '', image: 'assets/portraits/B1.webp' }, 'never their own upload');
 });
 test('22 Nov: a sign-up with one clear match on our list is linked to it; two candidates wait for the office', async () => {
   const { clearMatch } = await import('../../src/server/auto-photo.mjs');
@@ -370,7 +369,7 @@ test('3 Dec: the amount at their sign-up rate and the transaction number decide 
   // Today's rate (15) would make 300 cedis right, but they were given 12 at sign-up (240).
   assert.equal(checkReceipt({ ...base, text: 'GHS 300.00', ratesThen: { GHS: 12 }, rates: { GHS: 15 } }).ok, false, "today's rate does not count");
 });
-test('3 Dec: when the office moves someone to another church, the portrait we hold stays; when they move themselves, their own photo shows', async () => {
+test('3 Dec: after a move, by the office or by themselves, the portrait we hold stays', async () => {
   const { applyAction, emptyState, shownPhoto, overlayReferences } = await import('../../src/registration/model.mjs');
   const refs = [{ id: 'BO21', role: 'bishop', name: 'Sompa Osei', title: 'Bishop', gender: 'male', organization: 'United Denominations', denomination: 'The Machaneh Church International', image: 'assets/portraits/BO21.webp' }];
   const me = { id: 'sompa', email: 'sompa@example.com' };
@@ -381,5 +380,12 @@ test('3 Dec: when the office moves someone to another church, the portrait we ho
   const ref = (st) => overlayReferences(refs, st).find((p) => p.id === 'BO21');
   assert.deepEqual(shownPhoto(byOffice.registrations[0], ref(byOffice)), { photo: '', image: 'assets/portraits/BO21.webp' }, 'office move: our portrait');
   const self = applyAction(s, me, 'update', { denomination: 'Makarios City Church', photoConfirmed: true }, undefined, refs);
-  assert.equal(shownPhoto(self.registrations[0], ref(self)).image, '', 'their own move: their own photo');
+  assert.equal(shownPhoto(self.registrations[0], ref(self)).image, 'assets/portraits/BO21.webp', 'their own move: our portrait too');
+});
+test('3 Dec: after a move the photo check works on our portrait, in the new uniform', async () => {
+  const { needsAutoPhoto } = await import('../../src/server/auto-photo.mjs');
+  const refs = new Map([['P1', { id: 'P1', role: 'pastor', title: 'Pastor', image: 'assets/portraits/P1.webp' }]]);
+  const r = { status: 'confirmed', recordFor: 'P1', recordRole: 'pastor', recordDenomination: 'Rose of Sharon', autoPhotoSource: 'asset:assets/portraits/P1.webp', autoPhotoGroup: 'pastor-male-ud', autoPhotoOk: true,
+    data: { referenceId: 'P1', role: 'pastor', title: 'Rev.', gender: 'male', organization: 'United Denominations', denomination: 'Makarios City Church', photo: 'u/p.webp' } };
+  assert.equal(needsAutoPhoto(r, refs), true, 'the new uniform (Rev.) means our portrait is looked at again, not their upload');
 });
