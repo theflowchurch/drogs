@@ -1,8 +1,8 @@
 // Office, 2 Dec: a receipt from a money-transfer app (or Mobile Money) is confirmed
 // automatically, like a Paystack payment, when everything on it agrees:
-//  1. an amount on the receipt matches the commitment (in any currency, at today's rate);
-//  2. a date on the receipt, if it has one, falls between the day their registration came in and the
-//     day they sent the receipt;
+//  1. an amount on the receipt matches the commitment, in any currency, at the exchange
+//     rate they were given when they signed up;
+//  2. (the date is not used: many receipts from Ghana have none, office 3 Dec);
 //  3. the transaction number they typed is long enough to be a real one and was never
 //     used before; and the same receipt was never sent before by someone else.
 // Anything that does not agree waits for the office, with the reasons shown in Admin.
@@ -41,8 +41,19 @@ export function receiptDates(text = '') {
   return out;
 }
 const squash = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Office, 3 Dec: signs in a picture's hidden information that an AI tool made it (ChatGPT
+// and other image generators label their pictures; Content Credentials / C2PA, IPTC
+// "trainedAlgorithmicMedia"). A screenshot or a re-saved picture loses this, so no sign
+// proves nothing; a sign is a strong reason for the office to look.
+const AI_SIGNS = [[/trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia/i, 'labelled as made by AI'], [/openai|chatgpt|gpt-4o|gpt-image|dall[·.\-\s]?e/i, 'made with ChatGPT / OpenAI'],
+  [/midjourney/i, 'made with Midjourney'], [/stable.?diffusion|stability\.ai/i, 'made with Stable Diffusion'], [/adobe firefly/i, 'made with Adobe Firefly'], [/google.{0,20}(imagen|gemini)|synthid/i, 'made with Google AI'], [/grok\.com|xai\.com/i, 'made with Grok']];
+export function aiImageSigns(bytes) {
+  if (!bytes?.length) return '';
+  const text = Buffer.from(bytes.subarray(0, 4 * 1024 * 1024)).toString('latin1');
+  for (const [pattern, words] of AI_SIGNS) if (pattern.test(text)) return words;
+  return '';
+}
 export const MIN_TRANSACTION_CHARS = 8;
-const DAY = 86400000;
 
 // usd: the commitment in US dollars. rates: units per US dollar (open.er-api.com).
 // startedAt: when their registration came in. sentAt: when they sent the receipt.
@@ -50,7 +61,7 @@ const DAY = 86400000;
 // Office, 3 Dec: the amount is checked at the rate they were given when they signed up
 // (ratesThen); today's rate is used only for a registration from before that rate was kept.
 export const keptRates = (rates) => rates ? Object.fromEntries(CODES.filter((c) => Number(rates[c]) > 0).map((c) => [c, Number(rates[c])])) : null;
-export function checkReceipt({ text = '', transactionId = '', usd = 0, rates = null, ratesThen = null, startedAt, sentAt = Date.now(), usedBefore = false, sameReceiptBefore = false }) {
+export function checkReceipt({ text = '', transactionId = '', usd = 0, rates = null, ratesThen = null, startedAt, sentAt = Date.now(), usedBefore = false, sameReceiptBefore = false, aiSigns = '' }) {
   const problems = [];
   const amounts = receiptAmounts(text);
   const matches = (a) => [ratesThen || rates].some((table) => {
@@ -60,14 +71,12 @@ export function checkReceipt({ text = '', transactionId = '', usd = 0, rates = n
     return inUsd >= usd * 0.95 && inUsd <= usd * 1.15; // rate movements and transfer fees
   });
   if (!usd || !amounts.some(matches)) problems.push(amounts.length ? `The amount on the receipt does not match the $${usd} commitment.` : 'No amount could be read on the receipt.');
-  const from = Date.parse(startedAt || '') - 3 * DAY, to = Number(sentAt) + DAY;
-  const dates = receiptDates(text);
-  // Office, 3 Dec: many receipts from Ghana carry no date, so no date is fine; a date that
-  // is there must fall between their registration and the day they sent the receipt.
-  if (dates.length && !dates.some((d) => d >= from && d <= to)) problems.push('The date on the receipt is not between their registration and the day they sent it.');
+  // Office, 3 Dec: the date is not used (many receipts from Ghana have none); the amount at
+  // their sign-up rate and the transaction number decide.
   const id = squash(transactionId);
   if (id.length < MIN_TRANSACTION_CHARS) problems.push(`The transaction number is too short (${id.length} characters; at least ${MIN_TRANSACTION_CHARS}).`);
   if (usedBefore) problems.push('This transaction number was used before.');
   if (sameReceiptBefore) problems.push('This same receipt was sent before by someone else.');
+  if (aiSigns) problems.push(`The receipt picture carries signs that it was made by an AI tool (${aiSigns}).`);
   return { ok: problems.length === 0, problems };
 }

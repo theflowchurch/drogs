@@ -1,6 +1,7 @@
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp from 'sharp';
+import { aiImageSigns } from '../registration/receipt-auto.mjs';
 import { randomUUID } from 'node:crypto';
 import { HttpError, rateLimit } from './auth.mjs';
 import { submittedBishop, inGoodStanding, isArchbishop, newBishopWaiting } from '../registration/model.mjs';
@@ -57,8 +58,10 @@ export function createStorage({ config, pool, client, logger = console }) {
       // Bishops bring the logo of a new denomination (19 Nov); anyone else, the office only.
       if (kind === 'logo' && !actor.office && !actor.id) throw new HttpError(403, 'Sign in to upload a logo.');
       await rateLimit(pool, config, `upload:${actor.apiKeyId || actor.id}`, actor.apiKeyId ? 500 : 30, 3600000);
+      // A receipt's hidden information is read before it is converted (3 Dec): converting removes it.
+      const aiSigns = kind === 'receipt' ? aiImageSigns(Buffer.from(bytes)) : '';
       let body = await prepareImage(bytes, contentType);
-      const receiptCheck = kind === 'receipt' ? await inspectReceipt(body) : null;
+      const receiptCheck = kind === 'receipt' ? { ...(await inspectReceipt(body)), aiSigns } : null;
       if (receiptCheck?.verdict === 'not_receipt') throw new HttpError(400, receiptCheck.reason);
       let Key = `${actor.id}/${kind}/${randomUUID()}.webp`;
       try {

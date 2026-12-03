@@ -1919,7 +1919,7 @@ export function applyAction(
     if (payload.proofHash) r.proofHash = String(payload.proofHash);
     if (typeof payload.receiptText === "string" && r.receiptCheck?.verdict === "receipt") {
       const check = checkReceipt({ text: payload.receiptText, transactionId, usd: r.amount, rates: payload.rates, ratesThen: r.quoteRates, startedAt: r.createdAt, sentAt: Date.parse(now),
-        sameReceiptBefore: Boolean(r.proofHash && state.registrations.some((x) => x.userId !== r.userId && x.proofHash === r.proofHash)) });
+        sameReceiptBefore: Boolean(r.proofHash && state.registrations.some((x) => x.userId !== r.userId && x.proofHash === r.proofHash)), aiSigns: String(payload.receiptAi || '') });
       r.receiptProblems = check.problems;
       if (check.ok) { r.payment = "verified"; r.paymentAutoVerified = true; r.paymentReviewedAt = now; }
     } else if (typeof payload.receiptText === "string") {

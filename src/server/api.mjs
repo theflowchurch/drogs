@@ -611,11 +611,12 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           const report = await storage.receiptReport(payload.proof);
           // For the automatic check (2 Dec), set here only, never taken from the browser.
           payload.receiptText = report.text || '';
+          payload.receiptAi = report.aiSigns || '';
           payload.receiptCheck = { verdict: report.verdict, reason: report.reason };
           const bytes = await storage.bytes(payload.proof).catch(() => null);
           payload.proofHash = bytes ? createHash('sha256').update(bytes).digest('hex') : '';
           payload.rates = await todaysRates();
-        } else { delete payload.receiptText; delete payload.proofHash; delete payload.rates; }
+        } else { delete payload.receiptText; delete payload.receiptAi; delete payload.proofHash; delete payload.rates; }
         let reviewed = null, newPastor = null, newBishop = null, standing = [], standingState = null;
         try { await transaction(pool, async conn => {
           const before = await readState(conn, true);
@@ -731,7 +732,7 @@ ${others.length ? `<p><b>${photoIssue ? 'Other Updates' : 'Updates Needed'}</b><
           logger.error('Image storage failed', { type: error.name, code: error.code || error.$metadata?.httpStatusCode || 'INTERNAL' });
           throw new HttpError(503, 'Photo storage is not reachable at the moment. Your details are safe; please try again later, or tell the office with “Any issues?”.');
         }
-        return json({ path: key, ...(url.searchParams.get('kind') === 'receipt' ? { receiptCheck: (({ text, ...rest }) => rest)(await storage.receiptReport(key)) } : {}) }, 201);
+        return json({ path: key, ...(url.searchParams.get('kind') === 'receipt' ? { receiptCheck: (({ text, aiSigns, ...rest }) => rest)(await storage.receiptReport(key)) } : {}) }, 201);
       }
       if ((path === '/api/registration/media' || path === '/api/registration/media/blob') && method === 'GET') {
         const key = url.searchParams.get('path');

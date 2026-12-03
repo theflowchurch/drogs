@@ -361,11 +361,12 @@ test('2 Dec (evening): back to one week; pastors already waiting keep at least t
   assert.ok(Math.abs(left('b') - 3) < 0.01, '6 days in: at least three days from today');
   assert.ok(Math.abs(left('c') - 2) < 0.01, '12 days in: their two-week date (2 days left) is sooner, so it stands');
 });
-test('3 Dec: a receipt with no date passes on amount and transaction number; the amount is checked at their sign-up rate only', async () => {
+test('3 Dec: the amount at their sign-up rate and the transaction number decide (no date needed); AI-made pictures wait for the office', async () => {
   const { checkReceipt } = await import('../../src/registration/receipt-auto.mjs');
   const base = { transactionId: '0551234567890', usd: 20, startedAt: new Date().toISOString() };
   assert.equal(checkReceipt({ ...base, text: 'Payment received for GHS 240.00 from KURIAKE CASTLE', ratesThen: { GHS: 12 } }).ok, true, 'no date on the receipt is fine');
-  assert.equal(checkReceipt({ ...base, text: 'GHS 240.00 Date: 01/01/2020', ratesThen: { GHS: 12 } }).ok, false, 'a date that is there must be right');
+  assert.equal(checkReceipt({ ...base, text: 'GHS 240.00 Date: 01/01/2020', ratesThen: { GHS: 12 } }).ok, true, 'the date is not used at all');
+  assert.match(checkReceipt({ ...base, text: 'GHS 240.00', ratesThen: { GHS: 12 }, aiSigns: 'made with ChatGPT / OpenAI' }).problems.join(' '), /made by an AI tool/, 'a picture labelled as made by AI waits for the office');
   // Today's rate (15) would make 300 cedis right, but they were given 12 at sign-up (240).
   assert.equal(checkReceipt({ ...base, text: 'GHS 300.00', ratesThen: { GHS: 12 }, rates: { GHS: 15 } }).ok, false, "today's rate does not count");
 });
