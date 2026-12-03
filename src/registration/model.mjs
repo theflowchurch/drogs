@@ -2414,7 +2414,9 @@ export function shownPhoto(reg, ref) {
   const copiedUpload = ref?.photo && ref.photo === reg?.data?.photo && !officePicked;
   if (ref?.photo && !copiedUpload) return { photo: ref.photo, image: '' };
   // The automatic edit (19 Nov): a new person's upload, or our photo in the uniform of the details they gave.
-  if (reg?.autoPhoto && !reg?.photoByOffice) return { photo: reg.autoPhoto, image: '' }; // any choice the office made wins
+  // Office, 3 Dec: an edit replaces our portrait only when it was made from our portrait (a
+  // uniform change); an edit of their own upload is only for someone we have no portrait of.
+  if (reg?.autoPhoto && !reg?.photoByOffice && (!ref?.image || String(reg.autoPhotoSource || '').startsWith('asset:'))) return { photo: reg.autoPhoto, image: '' }; // any choice the office made wins
   const ours = ref?.image || ''; // our portrait stays after a move (office, 3 Dec)
   if (ours && !officePicked) return { photo: '', image: ours };
   return { photo: reg?.data?.photo || '', image: ours };

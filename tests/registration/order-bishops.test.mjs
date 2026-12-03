@@ -389,3 +389,11 @@ test('3 Dec: after a move the photo check works on our portrait, in the new unif
     data: { referenceId: 'P1', role: 'pastor', title: 'Rev.', gender: 'male', organization: 'United Denominations', denomination: 'Makarios City Church', photo: 'u/p.webp' } };
   assert.equal(needsAutoPhoto(r, refs), true, 'the new uniform (Rev.) means our portrait is looked at again, not their upload');
 });
+test("3 Dec: an automatic edit of someone's own upload never replaces our portrait; an edit of our portrait (new uniform) does", async () => {
+  const { shownPhoto } = await import('../../src/registration/model.mjs');
+  const ref = { id: 'P2239', image: 'assets/portraits/P2239.webp' };
+  const reg = (source) => ({ autoPhoto: 'u/edited.webp', autoPhotoSource: source, data: { photo: 'u/upload.webp', referenceId: 'P2239' } });
+  assert.deepEqual(shownPhoto(reg('u/upload.webp'), ref), { photo: '', image: 'assets/portraits/P2239.webp' }, 'their upload edited: our portrait stays');
+  assert.deepEqual(shownPhoto(reg('asset:assets/portraits/P2239.webp'), ref), { photo: 'u/edited.webp', image: '' }, 'our portrait in the new uniform');
+  assert.deepEqual(shownPhoto(reg('u/upload.webp'), null), { photo: 'u/edited.webp', image: '' }, 'nobody we have a portrait of: their edited upload');
+});
