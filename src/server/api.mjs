@@ -17,6 +17,7 @@ import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publ
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { verifyWebhook, codeOf, shape } from './email-log.mjs';
+import { createViewLog } from './view-log.mjs';
 import { accountRef } from '../registration/account-ref.mjs';
 import { HttpError, emailAddress, sessionCookie, officeDoor, rateLimit, digest, checkPassword } from './auth.mjs';
 import { randomInt } from 'node:crypto';
@@ -57,6 +58,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
   const keys = createKeyService({ pool, config, storage });
   const management = createManagementApi({ pool, config, storage, keys, people, invalidate: () => { publicCache.at = 0; } });
   const support = createSupport({ config, mailer, fetcher, logger });
+  const viewLog = createViewLog({ pool, config, fetcher, logger }); // who looked at whose details (office, 3 Dec)
   const autoPhoto = createAutoPhoto({ pool, config, storage, references: people, fetcher, logger });
   // The email a bishop gets when a pastor registers under them; the same pastor
   // also waits under "To do" on the bishop's account until confirmed.
@@ -565,6 +567,37 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         return json({ ok: true, chat: result.result?.chat?.title || config.telegram.chat });
       }
       // Admin › Emails (office, 3 Dec): every email sent, its reference code and whether it arrived.
+      // Who looked at whose details (office, 3 Dec). The page reports an opened record or a
+      // screenshot key; the office reads the list (all, or one person's record).
+      if (path === '/api/registration/views' && method === 'POST') {
+        await rateLimit(pool, config, `views:${actor.id}`, 240, 60000);
+        const body = await jsonBody(request);
+        let who = '', code = '';
+        if (body?.what === 'screenshot') {
+          const st = await transaction(pool, conn => readState(conn));
+          const r = st.registrations.filter((x) => x.userId === actor.id).sort((a, b) => b.year - a.year)[0];
+          who = r?.data ? `${titleFor(r.data)} ${r.data.name || ''}`.trim() : (st.profiles.find((x) => x.id === actor.id)?.name || '');
+          code = actor.office ? '' : accountRef(actor.id).replace(/^KC-/, '');
+        }
+        const done = await viewLog.record(actor, { what: body?.what, person: body?.person, personName: body?.personName, page: body?.page }, { agent: request.headers.get('user-agent') || '', ip: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '', who, code });
+        if (Math.random() < 0.01) viewLog.forget().catch(() => {});
+        return json({ ok: Boolean(done) });
+      }
+      if (path === '/api/registration/views' && method === 'GET') {
+        if (!actor.office) throw new HttpError(403, 'Office access required.');
+        const state = await transaction(pool, conn => readState(conn));
+        const names = new Map();
+        for (const p of state.profiles) if (p.name) names.set(p.id, p.name);
+        for (const r of [...state.registrations].sort((a, b) => a.year - b.year)) if (r.data?.name) names.set(r.userId, `${titleFor(r.data)} ${r.data.name}`.trim());
+        const named = (rows) => rows.map((r) => ({ ...r, viewer_name: names.get(r.viewer_id) || '' }));
+        const person = url.searchParams.get('person');
+        if (person) return json({ rows: named(await viewLog.forPerson(person)) });
+        const q = url.searchParams.get('q') || '';
+        const words = normalName(q);
+        const viewers = words && words.length > 2 ? [...names].filter(([, n]) => normalName(n).includes(words)).map(([id]) => id).slice(0, 300) : [];
+        const found = await viewLog.recent({ q, what: url.searchParams.get('what') || '', viewers });
+        return json({ ...found, rows: named(found.rows), telegram: viewLog.telegram() });
+      }
       if (path === '/api/registration/email-log' && ['GET', 'POST'].includes(method)) {
         if (!actor.office) throw new HttpError(403, 'Office access required.');
         if (!emailLog) throw new HttpError(503, 'The email log works on the live site.');

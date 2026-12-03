@@ -96,7 +96,9 @@ import { portraitStyle } from "../runtime/portrait-framing";
 import PortraitImage from './PortraitImage';
 import { shortDateTime, longDate, gmtDateTime } from "./format.mjs";
 import EmailLog from "./EmailLog.jsx";
+import ViewLog, { WhoLooked } from "./ViewLog.jsx";
 import { accountRef } from "./account-ref.mjs";
+import { rememberCode, markPrivate, setOpenRecord } from "./watch.mjs";
 import { checkAttire, expectedAttire } from "./attire-check.mjs";
 import DataExport from "./DataExport.jsx";
 import people from "./public-people.json"; // without the people the office deleted or hid (29 Nov)
@@ -714,6 +716,17 @@ export default function RegistrationApp({
       clearInterval(timer);
     };
   }, [actor, refresh]);
+  // Office, 3 Dec: the site-wide guard learns who is signed in (their account code shows on
+  // public pages too) and that this is a private page (blurred while switched away).
+  const wasSignedIn = useRef(false);
+  useEffect(() => {
+    const signedIn = Boolean(actor?.id);
+    if (signedIn && !office) rememberCode(accountRef(actor.id).replace(/^KC-/, ""));
+    if (!signedIn && wasSignedIn.current && !office) rememberCode("");
+    wasSignedIn.current = signedIn;
+    markPrivate(signedIn && gate && !browse);
+    return () => markPrivate(false);
+  }, [actor?.id, office, gate, browse]);
   useEffect(() => {
     if (!gate) return;
     // Nothing to time out until a member is signed in; the office gate has its own stamp.
@@ -781,7 +794,7 @@ export default function RegistrationApp({
   const SUB_LABEL = { Directory: "Roll of Good Standing", "Existing records": "Existing Records", "Pastor lists": "Pastor Lists", "API keys": "API Keys" };
   const [sub, setSub] = useState({}); // which page is open inside People, Review and Settings
   const nav = office
-    ? ["Dashboard", "To do", "Directory", "Photo tasks", "Review", "Data", "Communication", ...(api.emailLogAvailable ? ["Emails"] : []), "Denominations", "Bishops & Pastors pages", ...(SUBS.Settings.length ? ["Settings"] : [])]
+    ? ["Dashboard", "To do", "Directory", "Photo tasks", "Review", "Data", "Communication", ...(api.emailLogAvailable ? ["Emails"] : []), ...(api.viewLogAvailable ? ["Who looked"] : []), "Denominations", "Bishops & Pastors pages", ...(SUBS.Settings.length ? ["Settings"] : [])]
     : [
         "Registration",
         // Bishops: To do sits next to My profile so it is in view on a phone too.
@@ -1179,6 +1192,7 @@ export default function RegistrationApp({
                   </div>
                   {tab === "Communication" && <Communication state={state} run={run} />}
                   {tab === "Emails" && office && <EmailLog run={run} />}
+                  {tab === "Who looked" && office && <ViewLog run={run} />}
                   {tab === "To do" && (office
                     ? <OfficeTodo state={state} actor={actor} perform={perform} onOpen={(v) => { setTab("Review"); setSub({ ...sub, Review: v }); }} />
                     : todoFor(state, actor).total ? <BishopTodo state={state} actor={actor} perform={perform} /> : <p className="reg-small">Nothing waiting. When a pastor registers under you, they will appear here and you will get an email.</p>)}
@@ -3450,6 +3464,14 @@ function PhotoReviewControls({ person, state, perform }) {
   </section>;
 }
 function RecordDetails({ person: p, under = [], onOpen, perform, state, actor }) {
+  // Office, 3 Dec: a signed-in person opening someone's record is recorded (once in ten
+  // minutes), and a screenshot key pressed meanwhile names whose record was on screen.
+  useEffect(() => {
+    if (!p?.id) return;
+    setOpenRecord(p);
+    if (actor?.id) api.reportView({ what: "opened", person: p.id, personName: p.name, page: `${location.pathname}${location.search}`.slice(0, 300) });
+    return () => setOpenRecord(null);
+  }, [p?.id, actor?.id]);
   const changed = (field) =>
     p.recorded && p.recorded[field] && p.recorded[field] !== p[field];
   const r = p.registration;
@@ -3569,6 +3591,7 @@ function RecordDetails({ person: p, under = [], onOpen, perform, state, actor })
         ? <OfficeEditor registration={p.registration} state={state} perform={perform} actor={actor} />
         : <ReferenceEditor person={p} state={state} perform={perform} actor={actor} />)}
       {perform && state && <PhotoReviewControls person={p} state={state} perform={perform} />}
+      {actor?.office && api.viewLogAvailable && <WhoLooked person={p.id} />}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import SiteGuard from './SiteGuard';
 const basePath=process.env.NEXT_PUBLIC_BASE_PATH || '';
 export const siteMetadata={
   title:'Kuriake Castle',
@@ -8,6 +9,7 @@ export const siteViewport={themeColor:'#0d242b'};
 export default function Document({children,surface}){
   return <html lang="en"><body data-surface={surface}>
     {children}
+    <SiteGuard/>
     <noscript><p>Please enable JavaScript to use this website.</p></noscript>
   </body></html>;
 }

@@ -4472,3 +4472,21 @@ input[type="date"] {
 .reg-header-ref { position: absolute; right: 14px; bottom: 3px; font: 9px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; color: rgba(128, 138, 155, .45); pointer-events: none; user-select: none; }
 /* Office, 3 Dec: a pastor waiting for their bishop sees the message straight away, no gap above it. */
 .reg-status-layout > .reg-card > .reg-status-message:first-child { margin-top: 0; }
+/* Office, 3 Dec: pictures cannot be saved by right-click, dragging or a phone's long-press. */
+img, picture, canvas, video { -webkit-touch-callout: none; -webkit-user-drag: none; user-select: none; }
+/* Private pages blur while the person is switched away (phone app switcher, other windows). */
+html[data-kc-away] body > *:not(.kc-away-cover) { filter: blur(18px); }
+.kc-away-cover { position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; background: rgba(13, 26, 54, .55); pointer-events: none; }
+.kc-away-cover span { font: 600 15px/1.2 system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #e9d9a8; }
+/* A signed-in member's code on public pages: faint, top right, in any screenshot of the page. */
+.kc-page-ref { position: fixed; top: 3px; right: 6px; z-index: 2147482000; font: 9px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; color: rgba(128, 138, 155, .5); pointer-events: none; user-select: none; }
+html[data-kc-private] .kc-page-ref { display: none; }
+@media print { .kc-page-ref, .kc-away-cover { display: none; } }
+/* Admin › Who looked (office, 3 Dec). */
+.reg-view-table .reg-email-row { grid-template-columns: 140px minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, 1.1fr) 130px; }
+.reg-email-row.flagged { background: #fff6e5; }
+@media (max-width: 760px) { .reg-view-table .reg-email-row { grid-template-columns: 1fr 1fr; } }
+.reg-who-looked { margin-top: 22px; padding-top: 16px; border-top: 1px solid #e6e9f0; }
+.reg-who-looked h3 { font-size: 15px; margin: 0 0 8px; }
+.reg-who-looked ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.7; }
+.reg-who-looked small { color: #6a7283; }

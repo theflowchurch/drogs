@@ -227,6 +227,10 @@ export const geminiTest = () => server('settings/gemini-test', {});
 // Admin › Emails (office, 3 Dec): search the log; "check" asks Resend first.
 export const emailLog = ({ q = '', status = '', check = false } = {}) => server(`email-log?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}`, check ? {} : undefined);
 export const emailLogAvailable = mysqlBackend;
+// Who looked at whose details (office, 3 Dec). Reports never get in the way of the page.
+export const viewLogAvailable = mysqlBackend;
+export const reportView = (body) => (mysqlBackend ? server('views', body).catch(() => null) : Promise.resolve(null));
+export const viewLog = ({ q = '', what = '', person = '' } = {}) => server(`views?${person ? `person=${encodeURIComponent(person)}` : `q=${encodeURIComponent(q)}&what=${encodeURIComponent(what)}`}`);
 
 export const apiKeysAvailable = mysqlBackend;
 export const listKeys = () => server('keys');
