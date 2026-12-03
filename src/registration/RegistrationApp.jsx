@@ -93,7 +93,7 @@ import PaymentOptions from './PaymentOptions';
 import { paymentReady } from './manual-payments.mjs';
 import { portraitStyle } from "../runtime/portrait-framing";
 import PortraitImage from './PortraitImage';
-import { shortDateTime, longDate } from "./format.mjs";
+import { shortDateTime, longDate, gmtDateTime } from "./format.mjs";
 import { checkAttire, expectedAttire } from "./attire-check.mjs";
 import DataExport from "./DataExport.jsx";
 import people from "./public-people.json"; // without the people the office deleted or hid (29 Nov)
@@ -3170,7 +3170,7 @@ function PersonName({ name }) {
   const { given, surname } = splitName(name);
   return <>{given && <span className="reg-given">{given} </span>}{surname}</>;
 }
-function PeopleGrid({ list, limit, onMore, onOpen, dots = true, compact = false, counts = null }) {
+function PeopleGrid({ list, limit, onMore, onOpen, dots = true, compact = false, counts = null, showConfirmed = false }) {
   return (
     <>
       <div className={`reg-people-grid ${compact ? "compact" : ""}`}>
@@ -3195,6 +3195,7 @@ function PeopleGrid({ list, limit, onMore, onOpen, dots = true, compact = false,
               <h3><PersonName name={p.name} /></h3>
               {p.role === "bishop" && counts?.get(p.id) > 0 && <span className="reg-count-pill">{overseeing(counts.get(p.id))}</span>}
               {dots && <Dot person={p} />}
+              {showConfirmed && <small className="reg-confirmed-at">{p.confirmedAt ? `Confirmed ${gmtDateTime(p.confirmedAt)}` : "Not yet confirmed"}</small>}
               {dots && p.denominationListed === false && <small className="reg-no-denomination">No denomination{p.denomination ? ` · was ${p.denomination}` : ""}</small>}
             </div>
           </button>
@@ -3222,7 +3223,8 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
       state: "",
     }),
     [limit, setLimit] = useState(PAGE),
-    [selectedId, setSelectedId] = useState(null);
+    [selectedId, setSelectedId] = useState(null),
+    [order, setOrder] = useState("name"); // office, 3 Dec: pastors by when they were confirmed
   const all = useMemo(() => {
     const catalog = catalogOf(state);
     const everyone = withOrderGroups(directoryPeople(state, rosterFrom(state, people), year).map((p) => ({ ...p, denominationListed: denominationListed(catalog, p) })), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
@@ -3240,10 +3242,14 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
     () => all.filter((p) => personMatches(p, filter)),
     [all, filter],
   );
-  const list = useMemo(
-    () => scope.filter((p) => inRole(p, role)).sort(byRank),
-    [scope, role],
-  );
+  const byConfirmed = role === "pastor" && order !== "name";
+  const list = useMemo(() => {
+    const chosen = scope.filter((p) => inRole(p, role));
+    if (!byConfirmed) return chosen.sort(byRank);
+    // Not yet confirmed go last; earliest or latest first.
+    const t = (p) => (p.confirmedAt ? Date.parse(p.confirmedAt) : null);
+    return chosen.sort((a, b) => (t(a) == null) - (t(b) == null) || (order === "first" ? t(a) - t(b) : t(b) - t(a)) || byRank(a, b));
+  }, [scope, role, order, byConfirmed]);
   useEffect(() => setLimit(pageFor(role)), [filter, role]);
   const options = useMemo(
     () => filterOptions(all, filter.org, filter.group),
@@ -3328,9 +3334,20 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
               </button>
             ))}
           </div>
+          {role === "pastor" && (
+            <label className="reg-sort">
+              Order{" "}
+              <select value={order} onChange={(e) => setOrder(e.target.value)}>
+                <option value="name">By name</option>
+                <option value="first">First confirmed first</option>
+                <option value="latest">Latest confirmed first</option>
+              </select>
+            </label>
+          )}
           {list.length ? (
             <PeopleGrid
           compact={role === "pastor"}
+              showConfirmed={byConfirmed}
               list={list}
               limit={limit}
               onMore={() => setLimit((n) => n + 300)}
@@ -3508,7 +3525,7 @@ function RecordDetails({ person: p, under = [], onOpen, perform, state, actor })
           ...(changed("phone")
             ? [["Previous phone on record", p.recorded.phone]]
             : []),
-          ...(p.role === "pastor" ? [["Bishop", p.bishop || "Not recorded"]] : []),
+          ...(p.role === "pastor" ? [["Bishop", p.bishop || "Not recorded"], ["Confirmed", p.confirmedAt ? `${gmtDateTime(p.confirmedAt)} · ${p.confirmedHow}` : "Not yet"]] : []),
           ...(p.updatedAt
             ? [["Updated", new Date(p.updatedAt).toLocaleString()]]
             : []),

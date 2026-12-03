@@ -2594,6 +2594,19 @@ export function directoryPeople(state, references, year = state.year) {
   for (const row of rows)
     if (row.referenceId && row.pastorId && byUser.has(row.pastorId) && [row.referenceId, ""].includes(ownRecord(row.pastorId, byUser.get(row.pastorId))))
       registrations.set(row.referenceId, byUser.get(row.pastorId));
+  // Office, 3 Dec: when (and by whom) each pastor was confirmed. An office move to
+  // another bishop keeps the first bishop's time; a line the site made itself says so.
+  const byPastor = new Map();
+  for (const row of rows) if (row.pastorId && !byPastor.has(row.pastorId)) byPastor.set(row.pastorId, row);
+  const confirmation = (row) => {
+    const at = row?.confirmedAt || row?.referenceConfirmedAt || null;
+    if (!at) return { confirmedAt: null, confirmedHow: "" };
+    const who = row.confirmedBy || row.referenceConfirmedBy || "";
+    if (who === "system") return { confirmedAt: at, confirmedHow: "added by the site" };
+    if (!who || who === row.bishopId) return { confirmedAt: at, confirmedHow: "by their bishop" };
+    const earlier = state.profiles.find((x) => x.id === who);
+    return { confirmedAt: at, confirmedHow: earlier?.role === "bishop" ? `by ${earlier.name || "an earlier bishop"} (before an office move)` : "by the office" };
+  };
   const people = references.map((p) => {
     const row = linked.get(p.id),
       registration = registrations.get(p.id),
@@ -2618,6 +2631,7 @@ export function directoryPeople(state, references, year = state.year) {
         registration?.submittedAt || row?.referenceConfirmedAt || null,
       updatedBy: registration ? "registration" : row ? "bishop" : "",
       claimed: p.role === "bishop" || linked.has(p.id),
+      ...(p.role === "pastor" ? confirmation(row || (registration && byPastor.get(registration.userId))) : { confirmedAt: null, confirmedHow: "" }),
       registration: registration || null,
     };
   });
@@ -2654,6 +2668,7 @@ export function directoryPeople(state, references, year = state.year) {
       updatedAt: r.submittedAt,
       updatedBy: "registration",
       claimed: true,
+      ...(r.data.role === "pastor" ? confirmation(byPastor.get(r.userId)) : { confirmedAt: null, confirmedHow: "" }),
       registration: r,
     });
   return people.sort((a, b) => a.name.localeCompare(b.name));

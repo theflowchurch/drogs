@@ -397,3 +397,31 @@ test("3 Dec: an automatic edit of someone's own upload never replaces our portra
   assert.deepEqual(shownPhoto(reg('asset:assets/portraits/P2239.webp'), ref), { photo: 'u/edited.webp', image: '' }, 'our portrait in the new uniform');
   assert.deepEqual(shownPhoto(reg('u/upload.webp'), null), { photo: 'u/edited.webp', image: '' }, 'nobody we have a portrait of: their edited upload');
 });
+
+// Office, 3 Dec: Admin shows when each pastor was confirmed, and by whom.
+test('Admin directory: each confirmed pastor carries the time they were confirmed', async () => {
+  const { emptyState, directoryPeople } = await import('../../src/registration/model.mjs');
+  const s = emptyState();
+  const refs = [
+    { id: 'B1', role: 'bishop', name: 'Glen Opoku', title: 'Bishop' },
+    { id: 'P1', role: 'pastor', name: 'Ama Mensah', title: 'Pastor' },
+    { id: 'P2', role: 'pastor', name: 'Kofi Boateng', title: 'Pastor' },
+    { id: 'P3', role: 'pastor', name: 'Yaw Asante', title: 'Pastor' },
+    { id: 'P4', role: 'pastor', name: 'Esi Owusu', title: 'Pastor' },
+  ];
+  s.profiles.push({ id: 'glen', role: 'bishop', name: 'Glen Opoku', referenceId: 'B1' }, { id: 'old', role: 'bishop', name: 'Sompa Osei' });
+  s.rosters.push(
+    { id: 'r1', year: s.year, bishopId: 'glen', status: 'active', referenceId: 'P1', confirmedBy: 'glen', confirmedAt: '2026-11-29T10:30:00.000Z' },
+    { id: 'r2', year: s.year, bishopId: 'glen', status: 'active', referenceId: 'P2', confirmedBy: 'old', confirmedAt: '2026-11-27T09:00:00.000Z' },
+    { id: 'r3', year: s.year, bishopId: 'glen', status: 'active', referenceId: 'P3', confirmedBy: 'system', confirmedAt: '2026-12-01T08:00:00.000Z' },
+  );
+  const at = (id) => directoryPeople(s, refs).find((p) => p.id === id);
+  assert.equal(at('P1').confirmedAt, '2026-11-29T10:30:00.000Z');
+  assert.equal(at('P1').confirmedHow, 'by their bishop');
+  assert.match(at('P2').confirmedHow, /Sompa Osei .*office move/); // a move keeps the first bishop's time
+  assert.equal(at('P3').confirmedHow, 'added by the site');
+  assert.equal(at('P4').confirmedAt, null);
+  assert.equal(at('B1').confirmedAt, null);
+  const { gmtDateTime } = await import('../../src/registration/format.mjs');
+  assert.equal(gmtDateTime('2026-11-29T10:30:00.000Z'), '29 Nov 2026 at 10:30 GMT');
+});

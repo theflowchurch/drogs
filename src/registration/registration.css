@@ -4438,3 +4438,7 @@ input[type="date"] {
 .reg-member-warnings ul { margin: 6px 0 0; padding-left: 18px; }
 .reg-member-warnings li { margin: 4px 0; }
 :root[data-theme="dark"] .reg-member-warnings { background: #3a2a0a; border-color: #8a6a20; color: #f5deb0; }
+/* Office, 3 Dec: when a pastor was confirmed, in the Admin directory. */
+.reg-confirmed-at { display: block; font-size: 11px; color: var(--muted, #5b6472); margin-top: 2px; }
+.reg-sort { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; }
+.reg-sort select { padding: 6px 8px; border-radius: 8px; border: 1px solid #ccd3dd; font: inherit; }
