@@ -308,6 +308,7 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // one week from when they signed up, but never less than three days from today, and
   // never more than the two weeks they were promised.
   { id: 'back-to-one-week-2026-12-02', backToOneWeek: true },
+  { id: 'office-moves-keep-photo-2026-12-03', officeMovesKeepPhoto: true },
   { id: 'name-changes-linked-2026-12-02', link: [
     { userId: 'decffd59-7e91-4c39-a341-54e0b6a1a422', referenceId: 'P3316' }, // Nora-M. Osei-Bonsu = Nora Mercy Osei-Bonsu
     { userId: 'b1f64bfb-049f-4113-9e27-371e6f791d2f', referenceId: 'P3379' }, // Godfried Osei-Boakye = Osei-Boakye Godfred
@@ -387,8 +388,10 @@ export function syncRoll(state, people, version) {
     const o = next.overrides[id] || {};
     next.overrides[id] = { ...o, ...fields, _officeFields: [...new Set([...(o._officeFields || []), ...Object.keys(fields)])] };
     // Their registration says the same, so the roll and emails agree.
-    next.registrations = (next.registrations || []).map(r => r.data?.referenceId === id ? { ...r, data: { ...r.data, ...fields } } : r);
+    next.registrations = (next.registrations || []).map(r => r.data?.referenceId === id ? officeMovedRecord({ ...r, data: { ...r.data, ...fields } }) : r);
   }
+  // Office, 3 Dec: Bishop Sompa Osei's move was the office's; his edited portrait comes back.
+  if (fixes.some(f => f.officeMovesKeepPhoto)) next.registrations = (next.registrations || []).map(r => ['BO21'].includes(r.data?.referenceId) ? officeMovedRecord({ ...r }) : r);
   if (fixes.some(f => f.flowAccra)) {
     const place = { city: FLOW_CITY, country: FLOW_COUNTRY };
     for (const p of [...people, ...(next.extraReferences || [])]) {
@@ -452,7 +455,7 @@ export function syncRoll(state, people, version) {
     next.registrations = (next.registrations || []).map(r => {
       const d = r.data || {};
       if (!(moved.has(d.referenceId) || ids.has(d.referenceId) || (d.role === 'pastor' && accounts.has(d.bishopId))) || d.denomination === to) return r;
-      return { ...r, data: { ...d, denomination: to, organization, group, church: d.denomination || d.church || '' } };
+      return officeMovedRecord({ ...r, data: { ...d, denomination: to, organization, group, church: d.denomination || d.church || '' } });
     });
   }
   for (const fix of fixes) for (const { from, to, organization, group, onlyOrganization } of fix.renameDenominations || []) {
@@ -971,6 +974,14 @@ function syncReference(state, r, { byOffice = false, changed = null } = {}) {
 export function recordTitle(rec, data) {
   if (!rec || !data || data.title || data.role !== 'pastor' || rec.role !== 'pastor') return '';
   return rec.title === 'Rev.' || (rec.title === 'Lady Rev.' && data.gender === 'female') ? rec.title : '';
+}
+// Office, 3 Dec: a church or role the office changes is not the member moving: the
+// portrait we hold stays (Bishop Sompa Osei kept losing his edited photo when moved).
+export function officeMovedRecord(r) {
+  if (!r?.recordFor || r.recordFor !== r.data?.referenceId) return r;
+  r.recordRole = r.data.role;
+  r.recordDenomination = r.data.denomination || "";
+  return r;
 }
 function noteRecord(state, r, references) {
   const id = r?.data?.referenceId;
@@ -2019,6 +2030,7 @@ export function applyAction(
     r.updatedAt = now;
     const p = state.profiles.find((x) => x.id === r.userId);
     if (p) { p.name = data.name; p.organization = data.organization; p.role = data.role; if (incoming.referenceId !== undefined) p.referenceId = data.referenceId || ""; }
+    if (incoming.denomination !== undefined || incoming.role !== undefined) officeMovedRecord(r);
     syncReference(state, r, { byOffice: true, changed: Object.keys(incoming) });
     if (data.role === 'bishop') renameOverseer(state, references, oldName, state.overrides?.[r.data.referenceId]?.name || oldName);
   } else if (action === "setStatus") {
@@ -2153,6 +2165,7 @@ export function applyAction(
       for (const [k, v] of Object.entries(fields)) if (!['bishop', 'group', 'yearAppointed', 'yearOrdained', 'yearConsecrated'].includes(k)) r.data[k === 'branch' ? 'church' : k] = v;
       if (fields.name !== undefined) { const words = fields.name.split(/\s+/); r.data.firstName = words.slice(0, -1).join(' '); r.data.lastName = words.at(-1); }
       if (fields.photo !== undefined) { r.displayPhoto = 'upload'; r.photoByOffice = true; r.data.photoCheck = null; }
+      if (fields.denomination !== undefined || fields.role !== undefined) officeMovedRecord(r);
       r.updatedAt = now;
     }
     for (const p of state.profiles.filter(p => linked.has(p.id))) {

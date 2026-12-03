@@ -370,3 +370,16 @@ test('3 Dec: the amount at their sign-up rate and the transaction number decide 
   // Today's rate (15) would make 300 cedis right, but they were given 12 at sign-up (240).
   assert.equal(checkReceipt({ ...base, text: 'GHS 300.00', ratesThen: { GHS: 12 }, rates: { GHS: 15 } }).ok, false, "today's rate does not count");
 });
+test('3 Dec: when the office moves someone to another church, the portrait we hold stays; when they move themselves, their own photo shows', async () => {
+  const { applyAction, emptyState, shownPhoto, overlayReferences } = await import('../../src/registration/model.mjs');
+  const refs = [{ id: 'BO21', role: 'bishop', name: 'Sompa Osei', title: 'Bishop', gender: 'male', organization: 'United Denominations', denomination: 'The Machaneh Church International', image: 'assets/portraits/BO21.webp' }];
+  const me = { id: 'sompa', email: 'sompa@example.com' };
+  const form = { role: 'bishop', firstName: 'Sompa', lastName: 'Osei', gender: 'male', email: me.email, phone: '+233244000000', dob: '1975-03-14', organization: 'United Denominations', denomination: 'The Machaneh Church International', country: 'Ghana', city: 'Accra', church: 'La', yearAppointed: '2004', yearOrdained: '2012', yearConsecrated: '2020', photo: 'sompa/p.webp', photoConfirmed: true, consentedAt: '2026-12-01T00:00:00Z', referenceId: 'BO21' };
+  const s = applyAction({ ...emptyState(), testEmails: [me.email] }, me, 'submit', form, undefined, refs);
+  const office = { id: 'o', office: true, email: 'o@example.com' };
+  const byOffice = applyAction(s, office, 'editReference', { referenceId: 'BO21', fields: { denomination: 'Makarios City Church' } }, undefined, refs);
+  const ref = (st) => overlayReferences(refs, st).find((p) => p.id === 'BO21');
+  assert.deepEqual(shownPhoto(byOffice.registrations[0], ref(byOffice)), { photo: '', image: 'assets/portraits/BO21.webp' }, 'office move: our portrait');
+  const self = applyAction(s, me, 'update', { denomination: 'Makarios City Church', photoConfirmed: true }, undefined, refs);
+  assert.equal(shownPhoto(self.registrations[0], ref(self)).image, '', 'their own move: their own photo');
+});
