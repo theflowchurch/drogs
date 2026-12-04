@@ -1,4 +1,3 @@
-import re
 import os, re, json
 from pathlib import Path
 from urllib.parse import urlparse
@@ -24,23 +23,18 @@ with sync_playwright() as p:
         # Wait for the controls below: video and quiet background refreshes
         # do not define whether the member's form is ready to use.
         expect(page.get_by_text('Demo ·', exact=False)).not_to_be_visible()
+        # 17 Nov: the office signs in with the access code alone; members sign up with an
+        # email (typed twice) and a password (typed twice). No email code any more.
         if admin:
             page.get_by_label('Access code', exact=True).fill('admin-test-code')
             page.get_by_role('button', name='Enter →').click()
-            page.get_by_label('Email address', exact=True).fill('browser-office@example.com')
-            page.get_by_role('button', name='Send code').click()
-            page.get_by_label('One-time email code').wait_for()
-            code = re.search(r'code is (\d{6})', json.loads((MEDIA/'mail.json').read_text())[-1]['text']).group(1)
-            page.get_by_label('One-time email code').fill(code)
-            page.get_by_role('button', name='Verify and sign in').click()
         else:
             if not page.get_by_label('Email address', exact=True).is_visible(): page.get_by_role('button', name='Sign up', exact=True).click()
             page.get_by_label('Email address', exact=True).fill('browser-member@example.com')
-            page.get_by_role('button', name='Send code').click()
-            page.get_by_label('One-time email code').wait_for()
-            code = re.search(r'code is (\d{6})', json.loads((MEDIA/'mail.json').read_text())[-1]['text']).group(1)
-            page.get_by_label('One-time email code').fill(code)
-            page.get_by_role('button', name='Verify and create account').click()
+            page.get_by_label('Type your email again', exact=True).fill('browser-member@example.com')
+            page.get_by_label('Create a password', exact=True).fill('Browser-Pass-2026!')
+            page.get_by_label('Type the password again', exact=True).fill('Browser-Pass-2026!')
+            page.get_by_role('button', name=re.compile(r'^Create account')).click()
         page.locator('main').wait_for()
     try:
         login()
@@ -124,7 +118,7 @@ with sync_playwright() as p:
         expect(page.get_by_role('status')).to_contain_text('API key revoked.')
         expect(page.get_by_role('button',name='Revoke access for Browser integration',exact=True)).not_to_be_visible()
         assert errors == [], errors
-        print('MySQL browser flow passed: emailed sign-in, R2 portrait, draft reload, submission, mobile layout and admin access to shared registration.')
+        print('MySQL browser flow passed: password sign-up, office access code, R2 portrait, draft reload, submission, mobile layout and admin access to shared registration.')
     except Exception:
         page.screenshot(path='/tmp/drogs-mysql-browser-failure.png',full_page=True)
         print(page.locator('body').inner_text()[:4000],flush=True)
