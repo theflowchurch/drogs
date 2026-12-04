@@ -33,7 +33,10 @@ export function liveRoll(referencePeople, publicData) {
 // One curated bishop card (Order of Bishops, Councils): dropped when the office
 // deleted, hid or made them a pastor; otherwise the office's corrections win.
 export function patchBishop(entry, live) {
-  const id = entry.rosterId;
+  // Office, 4 Dec: a card placed by hand without a record link follows the record with the
+  // same name, so a bishop removed or brought down leaves these pages too.
+  const named = (n) => String(n || '').toLowerCase().replace(/[^a-z]/g, '');
+  const id = entry.rosterId || [...live.baseById.values(), ...live.people].find((p) => named(p.name) === named(entry.name))?.id;
   if (!id || !live.baseById.has(id) && !live.byId.has(id)) return entry; // not on the roll: keep as published
   const p = live.byId.get(id);
   const o = live.overrides[id] || {}, base = live.baseById.get(id) || {};

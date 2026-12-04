@@ -94,3 +94,15 @@ test('a request is outdated if the pastor was moved meanwhile, and the asker may
   s = applyAction(s, office, 'movePastors', { moves: [{ id: 'P1', to: 'B3' }] }, undefined, refs);
   assert.equal(s.transfers[0].status, 'closed', 'the office move closes the request');
 });
+
+test('a bishop removed or brought down leaves the Order pages, even a card placed by hand without a record link', async () => {
+  const { patchBishop, liveRoll } = await import('../../src/registration/live-patch.mjs');
+  const office = { id: 'o', email: 'o@x.com', office: true };
+  let s = applyAction(emptyState(), office, 'movePastors', { moves: [{ id: 'P3', to: 'B1' }, { id: 'P4', to: 'B1' }] }, undefined, refs);
+  s = applyAction(s, office, 'deleteReference', { referenceId: 'B3' }, undefined, refs);
+  const live = liveRoll(refs, s);
+  assert.equal(patchBishop({ rosterId: 'B3', name: 'John Lowered' }, live), null);
+  assert.equal(patchBishop({ name: 'John Lowered' }, live), null, 'by name');
+  assert.ok(patchBishop({ name: 'Kwabena Mensah' }, live), 'others stay');
+  assert.ok(patchBishop({ name: 'Someone Not On Our Records' }, live), 'a card with no record stays as placed');
+});
