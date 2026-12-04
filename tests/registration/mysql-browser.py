@@ -29,6 +29,8 @@ with sync_playwright() as p:
             page.get_by_label('Access code', exact=True).fill('admin-test-code')
             page.get_by_role('button', name='Enter →').click()
         else:
+            # Wait until the page shows either the form or its Sign up button, then open the form if needed.
+            page.get_by_label('Email address', exact=True).or_(page.get_by_role('button', name='Sign up', exact=True)).first.wait_for()
             if not page.get_by_label('Email address', exact=True).is_visible(): page.get_by_role('button', name='Sign up', exact=True).click()
             page.get_by_label('Email address', exact=True).fill('browser-member@example.com')
             page.get_by_label('Type your email again', exact=True).fill('browser-member@example.com')
@@ -72,7 +74,8 @@ with sync_playwright() as p:
         expect(page.get_by_role('heading',name='Receipt submitted',exact=True)).to_be_visible()
         page.get_by_role('button',name='Review your details →',exact=True).click()
         expect(page.get_by_alt_text('Your uploaded photo for confirmation')).to_be_visible()
-        assert page.get_by_alt_text('Your uploaded photo for confirmation').evaluate('(img) => img.complete && img.naturalWidth > 0')
+        # Wait for the photo to finish loading (GitHub's machines are slower), then check it really shows.
+        page.wait_for_function("() => { const i = document.querySelector('img[alt=\"Your uploaded photo for confirmation\"]'); return i && i.complete && i.naturalWidth > 0; }", timeout=30000)
         page.get_by_label('I confirm that these details').check(); page.get_by_label('I consent to Kuriake Castle').check()
         page.get_by_label('I confirm this is me').check()
         page.get_by_role('button',name='Confirm and submit →').click()
