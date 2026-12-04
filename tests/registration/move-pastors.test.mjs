@@ -106,3 +106,14 @@ test('a bishop removed or brought down leaves the Order pages, even a card place
   assert.ok(patchBishop({ name: 'Kwabena Mensah' }, live), 'others stay');
   assert.ok(patchBishop({ name: 'Someone Not On Our Records' }, live), 'a card with no record stays as placed');
 });
+
+test('a bishop the office added in Admin and later removed leaves the Order pages too', async () => {
+  const { patchBishop, liveRoll } = await import('../../src/registration/live-patch.mjs');
+  const { publicOverlay } = await import('../../src/registration/model.mjs');
+  const office = { id: 'o', email: 'o@x.com', office: true };
+  let s = applyAction(emptyState(), office, 'addReference', { fields: { name: 'Stanley Osei-Bonsu', role: 'bishop' } }, () => 'stanley', refs);
+  const id = s.extraReferences[0].id;
+  assert.ok(patchBishop({ name: 'Stanley Osei-Bonsu', rosterId: id }, liveRoll(refs, publicOverlay(s, refs))));
+  s = applyAction(s, office, 'deleteReference', { referenceId: id }, undefined, refs);
+  assert.equal(patchBishop({ name: 'Stanley Osei-Bonsu', rosterId: id }, liveRoll(refs, publicOverlay(s, refs))), null);
+});

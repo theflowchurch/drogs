@@ -37,6 +37,7 @@ export function patchBishop(entry, live) {
   // same name, so a bishop removed or brought down leaves these pages too.
   const named = (n) => String(n || '').toLowerCase().replace(/[^a-z]/g, '');
   const id = entry.rosterId || [...live.baseById.values(), ...live.people].find((p) => named(p.name) === named(entry.name))?.id;
+  if (id && live.overrides[id]?.deleted) return null; // deleted by the office, a record it added itself included (4 Dec)
   if (!id || !live.baseById.has(id) && !live.byId.has(id)) return entry; // not on the roll: keep as published
   const p = live.byId.get(id);
   const o = live.overrides[id] || {}, base = live.baseById.get(id) || {};
