@@ -325,7 +325,7 @@ export default function Settings({ run, state, perform, actor }) {
         {telegramResult && <p className="reg-small">{telegramResult}</p>}
       </>}
       {title === 'Photos' && <>
-        <button type="button" className="reg-secondary" disabled={!settings.some(s => ['OPENAI_API_KEY', 'GEMINI_API_KEY'].includes(s.key) && s.set)} onClick={() => run(async () => { const r = await api.geminiTest(); setTelegramResult(`The photo key works: a test photo was edited. Photos so far: ${r.edited} edited, ${r.failed} failed${r.lastError ? ` (last problem: ${r.lastError})` : ''}. Any photos waiting are being edited now.`); }, 'The Gemini key works.')}>Test the photo key</button>
+        <button type="button" className="reg-secondary" disabled={!settings.some(s => ['OPENAI_API_KEY', 'GEMINI_API_KEY'].includes(s.key) && s.set) && !values.OPENAI_API_KEY?.trim() && !values.GEMINI_API_KEY?.trim()} onClick={() => run(async () => { const r = await api.geminiTest(values.OPENAI_API_KEY?.trim() || values.GEMINI_API_KEY?.trim() || ''); setTelegramResult(r.unsaved ? `The ${r.service} key you pasted works: a test photo was edited. Press Save settings to start using it.` : `The saved ${r.service} key works: a test photo was edited. Photos so far: ${r.edited} edited, ${r.failed} failed${r.lastError ? ` (last problem: ${r.lastError})` : ''}. Any photos waiting are being edited now.`); }, 'The photo key works.')}>Test the photo key</button>
         {telegramResult && <p className="reg-small">{telegramResult}</p>}
       </>}
       {title === 'Telegram' && <>

@@ -51,3 +51,12 @@ test('opening a record is listed once in ten minutes; a screenshot key messages 
     assert.equal((await log.record(bishop, { what: 'opened' })).ignored, true); // nothing opened, nothing kept
   } finally { await pool.end(); await root.query(`DROP DATABASE ${db}`); await root.end(); }
 });
+
+// Office, 4 Dec: an OpenAI key pasted into the Gemini box (or the other way) is flagged.
+test('photo keys in the wrong box are flagged', async () => {
+  const { describeSettings } = await import('../../src/server/settings.mjs');
+  const flag = (stored) => Object.fromEntries(describeSettings(stored).filter((s) => s.key.endsWith('_API_KEY') && s.set).map((s) => [s.key, Boolean(s.invalid)]));
+  assert.deepEqual(flag({ OPENAI_API_KEY: 'sk-proj-abc_DEF-123', GEMINI_API_KEY: 'AIzaSyB-abc_123' }), { OPENAI_API_KEY: false, GEMINI_API_KEY: false });
+  assert.deepEqual(flag({ GEMINI_API_KEY: 'sk-proj-abc_DEF-123' }), { GEMINI_API_KEY: true });
+  assert.deepEqual(flag({ OPENAI_API_KEY: 'AIzaSyB-abc_123' }), { OPENAI_API_KEY: true });
+});

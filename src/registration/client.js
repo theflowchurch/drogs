@@ -223,7 +223,7 @@ export const paystackVerify = (reference) => server("paystack/verify", { referen
 
 export const telegramTest = () => server('settings/telegram-test', {});
 export const emailTest = () => server('settings/email-test', {});
-export const geminiTest = () => server('settings/gemini-test', {});
+export const geminiTest = (key = '') => server('settings/gemini-test', key ? { key } : {});
 // Admin › Emails (office, 3 Dec): search the log; "check" asks Resend first.
 export const emailLog = ({ q = '', status = '', check = false } = {}) => server(`email-log?q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}`, check ? {} : undefined);
 export const emailLogAvailable = mysqlBackend;

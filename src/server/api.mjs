@@ -12,7 +12,7 @@ import { paymentJson, createQuote, readQuote, checkoutReturnUrl, validateQuotedP
 import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
-import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
+import { createAutoPhoto, testGeminiKey, isOpenAI } from './auto-photo.mjs';
 import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
@@ -549,10 +549,16 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const state = await transaction(pool, conn => readState(conn));
         const mine = state.registrations.filter(r => r.year === state.year);
         const counts = { edited: mine.filter(r => r.autoPhoto).length, notEdited: mine.filter(r => r.autoPhotoNote).length, failed: mine.filter(r => r.autoPhotoError).length, lastError: mine.map(r => r.autoPhotoError).filter(Boolean).at(-1) || '' };
-        try { await testGeminiKey({ fetcher, key: config.photoKey }); }
-        catch (error) { throw new HttpError(400, `${config.openaiKey ? 'OpenAI' : 'Google'} refused: ${String(error?.message || error).replace(/^(Gemini|OpenAI) \d+: /, '').slice(0, 300)} · Photos so far: ${counts.edited} edited, ${counts.failed} failed${counts.lastError ? ` (last problem: ${counts.lastError})` : ''}.`); }
-        autoPhoto.queue();
-        return json({ ok: true, ...counts });
+        // Office, 4 Dec: a key pasted but not yet saved is the one tested (an OpenAI key was
+        // pasted and the saved Gemini key was tested instead). Which service: from the key itself.
+        const body = await jsonBody(request).catch(() => ({}));
+        const typed = String(body?.key || '').trim().slice(0, 400);
+        const key = typed || config.photoKey;
+        const service = isOpenAI(key) ? 'OpenAI' : 'Google Gemini';
+        try { await testGeminiKey({ fetcher, key }); }
+        catch (error) { throw new HttpError(400, `${service} refused${typed ? ' the key you pasted' : ' the saved key'}: ${String(error?.message || error).replace(/^(Gemini|OpenAI) \d+: /, '').slice(0, 300)} · Photos so far: ${counts.edited} edited, ${counts.failed} failed${counts.lastError ? ` (last problem: ${counts.lastError})` : ''}.`); }
+        if (!typed) autoPhoto.queue();
+        return json({ ok: true, service, unsaved: Boolean(typed), ...counts });
       }
       if (path === '/api/registration/settings/telegram-test' && method === 'POST') {
         // The office checks the Telegram link right after pasting the token and chat ID.
