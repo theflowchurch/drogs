@@ -554,7 +554,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const typed = String(body?.key || '').trim().slice(0, 400);
         const key = typed || config.photoKey;
         const service = 'Google Gemini';
-        if (/^sk-/.test(key)) throw new HttpError(400, 'That is an OpenAI key. Photos now use Gemini only: paste a Gemini key (it starts with AIza).');
+        if (/^sk-/.test(key)) throw new HttpError(400, 'That is an OpenAI key. Photos now use Gemini only: paste a Gemini key from Google AI Studio.');
         try { await testGeminiKey({ fetcher, key }); }
         catch (error) { throw new HttpError(400, `${service} refused${typed ? ' the key you pasted' : ' the saved key'}: ${String(error?.message || error).replace(/^Gemini \d+: /, '').slice(0, 300)} · Photos so far: ${counts.edited} edited, ${counts.failed} failed${counts.lastError ? ` (last problem: ${counts.lastError})` : ''}.`); }
         if (!typed) autoPhoto.queue();

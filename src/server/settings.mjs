@@ -80,7 +80,7 @@ export async function writeSettings(pool, values, actor, config = {}) {
 }
 // For the Paystack keys the office also sees whether what is saved is a real key
 // (never the key itself).
-const KEY_SHAPE = { PAYSTACK_PUBLIC_KEY: /^pk_(live|test)_[A-Za-z0-9]+$/, PAYSTACK_SECRET_KEY: /^sk_(live|test)_[A-Za-z0-9]+$/, RESEND_API_KEY: /^re_[A-Za-z0-9_]+$/, RESEND_WEBHOOK_SECRET: /^whsec_[A-Za-z0-9+/=]+$/, GEMINI_API_KEY: /^AIza[0-9A-Za-z_-]+$/ };
+const KEY_SHAPE = { PAYSTACK_PUBLIC_KEY: /^pk_(live|test)_[A-Za-z0-9]+$/, PAYSTACK_SECRET_KEY: /^sk_(live|test)_[A-Za-z0-9]+$/, RESEND_API_KEY: /^re_[A-Za-z0-9_]+$/, RESEND_WEBHOOK_SECRET: /^whsec_[A-Za-z0-9+/=]+$/, GEMINI_API_KEY: /^(?!sk-)\S{20,}$/ }; // office, 4 Dec: Google's keys come in more than one format (a working key did not start AIza); only an OpenAI key or a too-short value is flagged
 export const describeSettings = stored => SETTINGS.map(([key, label, hint]) => ({ key, label, hint, set: Boolean(stored[key]),
   // Not secrets: the office sees the addresses in use.
   ...(['SMTP_FROM', 'SUPPORT_EMAIL'].includes(key) && stored[key] ? { value: String(stored[key]) } : {}),

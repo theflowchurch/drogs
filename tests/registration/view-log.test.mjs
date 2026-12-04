@@ -56,6 +56,7 @@ test('opening a record is listed once in ten minutes; a screenshot key messages 
 test('a key that is not a Gemini key is flagged', async () => {
   const { describeSettings } = await import('../../src/server/settings.mjs');
   const flag = (stored) => describeSettings(stored).find((s) => s.key === 'GEMINI_API_KEY').invalid;
-  assert.equal(flag({ GEMINI_API_KEY: 'AIzaSyB-abc_123' }), false);
+  assert.equal(flag({ GEMINI_API_KEY: 'AIzaSyB-abc_123_0123456789' }), false);
+  assert.equal(flag({ GEMINI_API_KEY: 'AQ.Ab8RN6Kq_newer-format-key_0123456789' }), false); // a newer Google format
   assert.equal(flag({ GEMINI_API_KEY: 'sk-proj-abc_DEF-123' }), true);
 });
