@@ -79,6 +79,7 @@ import {
   todoFor,
   inGoodStanding,
   claimDeadline,
+  deadlineGroups,
   claimDaysLeft,
   orderChoicesOf,
   memberWarnings,
@@ -2942,6 +2943,15 @@ function BishopTodo({ state, actor, perform }) {
     </li>)}</ul>
   </section></>;
 }
+// Office, 4 Dec: how many pastors are still waiting for their bishop, by removal day.
+function DeadlineSummary({ list }) {
+  const groups = deadlineGroups(list);
+  const today = new Date().toISOString().slice(0, 10);
+  return <div className="reg-deadline-summary">
+    <p><b>{list.length.toLocaleString()} {list.length === 1 ? "pastor is" : "pastors are"} still waiting for their bishop to confirm them.</b> Removed if not confirmed:</p>
+    <ul>{groups.map(({ day, count }) => <li key={day || "none"}><span>{day ? `${day === today ? "Today, " : ""}${longDate(day)}` : "No deadline set"}</span><b>{count.toLocaleString()}</b></li>)}</ul>
+  </div>;
+}
 function OfficeTodo({ state, actor, onOpen, perform }) {
   const todo = todoFor(state, actor);
   const refById = new Map([...overlayReferences(people, state), ...(state.extraReferences || [])].map((p) => [p.id, p]));
@@ -2954,6 +2964,7 @@ function OfficeTodo({ state, actor, onOpen, perform }) {
     <h2 id="todo-office">To do {todo.total > 0 ? <b className="reg-todo-count">{todo.total}</b> : null}</h2>
     {!todo.total ? <p className="reg-small">Nothing waiting. New registrations and receipts will appear here.</p> : <div className="reg-todo-groups">{groups.filter(([, , list]) => list.length).map(([title, view, list, note]) => <div key={view} className="reg-todo-group">
       <h3>{title} <b>{list.length}</b></h3>
+      {view === "Unclaimed" && <DeadlineSummary list={list} />}
       <ul>{list.slice(0, 6).map((r) => <li key={r.userId}><b>{r.data.name}</b> <small>{note(r)}</small></li>)}{list.length > 6 && <li><small>and {list.length - 6} more</small></li>}</ul>
       <button type="button" className="reg-text" onClick={() => onOpen(view)}>Open {title.toLowerCase().replace(/ \(.*\)/, "")} →</button>
     </div>)}</div>}

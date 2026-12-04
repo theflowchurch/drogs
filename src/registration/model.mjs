@@ -1206,6 +1206,13 @@ const reminderMs = (r) => (r?.testAccount ? TEST_REMINDER_MS : CLAIM_REMINDER_DA
 const waitingFrom = (r) => Math.max(Date.parse(r?.submittedAt || r?.createdAt || "") || 0, Date.parse(r?.claimWaitFrom || "") || 0) || NaN;
 export const claimDeadline = (r) => { const t = waitingFrom(r); return Number.isFinite(t) ? new Date(t + claimMs(r)).toISOString() : ""; };
 export const claimDaysLeft = (r, now = Date.now()) => { const d = Date.parse(claimDeadline(r)); return Number.isFinite(d) ? Math.max(0, Math.ceil((d - now) / DAY_MS)) : null; };
+// Office, 4 Dec: the pastors waiting for their bishop, counted by the day they are removed
+// if not confirmed, earliest first (GMT days). Those with no deadline come last.
+export function deadlineGroups(list = []) {
+  const byDay = new Map();
+  for (const r of list) { const day = claimDeadline(r).slice(0, 10) || ''; byDay.set(day, (byDay.get(day) || 0) + 1); }
+  return [...byDay].map(([day, count]) => ({ day, count })).sort((a, b) => (!a.day) - (!b.day) || a.day.localeCompare(b.day));
+}
 export function claimDeadlines(state, now = Date.now()) {
   const waiting = (state.registrations || []).filter((r) => r.year === state.year && r.data?.role === "pastor" && r.status === "unclaimed" && !r.manual && Number.isFinite(waitingFrom(r)));
   const due = (r, ms) => now >= waitingFrom(r) + ms;

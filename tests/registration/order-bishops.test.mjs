@@ -447,3 +447,15 @@ test('a pastor waiting for their bishop gets no roll and only bishops in the dir
   assert.ok(esi.directory.some((p) => p.id === 'P1'));
   assert.equal(visibleState(s, { id: 'o', office: true }, refs).waitingForBishop, false);
 });
+
+// Office, 4 Dec: Admin › To do counts the waiting pastors by removal day, earliest first.
+test('waiting pastors are counted by the day they are removed, earliest first', async () => {
+  const { deadlineGroups, claimDeadline } = await import('../../src/registration/model.mjs');
+  const mk = (id, at) => ({ userId: id, year: 2027, status: 'unclaimed', data: { role: 'pastor' }, submittedAt: at });
+  const list = [mk('a', '2026-12-03T10:00:00Z'), mk('b', '2026-12-01T09:00:00Z'), mk('c', '2026-12-03T22:00:00Z'), mk('d', '2026-12-01T23:30:00Z')];
+  const groups = deadlineGroups(list);
+  assert.equal(groups.reduce((n, g) => n + g.count, 0), 4);
+  assert.deepEqual(groups.map((g) => g.day), [...groups.map((g) => g.day)].sort());
+  for (const r of list) assert.ok(groups.some((g) => g.day === claimDeadline(r).slice(0, 10)));
+  assert.deepEqual(deadlineGroups([{ userId: 'x', data: { role: 'pastor' } }]), [{ day: '', count: 1 }]);
+});

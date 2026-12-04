@@ -4490,3 +4490,9 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-who-looked h3 { font-size: 15px; margin: 0 0 8px; }
 .reg-who-looked ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.7; }
 .reg-who-looked small { color: #6a7283; }
+/* Admin › To do (office, 4 Dec): waiting pastors counted by removal day. */
+.reg-deadline-summary { margin: 4px 0 12px; padding: 12px 14px; border-radius: 12px; background: #fff8e8; border: 1px solid #f0d9a4; }
+.reg-deadline-summary p { margin: 0 0 8px; font-size: 14px; }
+.reg-deadline-summary ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; max-width: 360px; }
+.reg-deadline-summary li { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; padding: 3px 0; border-bottom: 1px dashed #ead3a0; }
+.reg-deadline-summary li:last-child { border-bottom: 0; }
