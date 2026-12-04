@@ -79,6 +79,61 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px"><b>${esc(who)}</b>${where ? `, based in ${esc(where)},` : ''} has registered on Kuriake Castle and identified you as their supervising bishop.</p><p style="margin:0 0 18px">${esc(ask)}</p><p style="margin:0 0 12px">If you recognise this pastor, select <b>Confirm Pastor</b>. If the pastor is not under your oversight, select <b>Not My Pastor</b>.</p><p style="margin:0 0 12px">Thank you for helping us maintain accurate pastoral records.</p><p style="margin:0">Kuriake Castle</p>` }));
   }
 
+  // Office, 4 Dec: pastors moving between bishops. The bishop asked for his pastors is told
+  // to sign in and answer; each pastor moved is told who their bishop is now; the bishop who
+  // asked hears what was decided. No links or buttons (2 Dec).
+  async function tellMoves(state, detail) {
+    const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const userEmail = async (id) => {
+      const reg = state.registrations.find(r => r.userId === id && r.year === state.year);
+      if (reg?.data?.email) return reg.testAccount ? '' : reg.data.email;
+      const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]);
+      return u?.email || '';
+    };
+    const pastorEmail = async (id) => {
+      if (id.startsWith('new:')) return userEmail(id.slice(4));
+      const userId = state.profiles.find(p => p.referenceId === id)?.id || state.registrations.find(r => r.year === state.year && r.data?.referenceId === id)?.userId;
+      const viaAccount = userId ? await userEmail(userId) : '';
+      return viaAccount || people.find(p => p.id === id)?.email || '';
+    };
+    const titled = (key, name) => `${people.find(p => p.id === key)?.title || 'Bishop'} ${name}`.trim();
+    const send = (to, subject, paragraphs) => mailer.sendMail(brandedMail({ from: config.from, to, subject,
+      text: `${paragraphs.join('\n\n')}\n\nKuriake Castle`,
+      html: `${paragraphs.map(p => `<p style="margin:0 0 12px">${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}<p style="margin:0">Kuriake Castle</p>` }))
+      .catch(error => logger.error?.('pastor-move email failed:', error?.message || error));
+    // A request: the pastors' bishop, once for all the pastors asked for.
+    const byBishop = new Map();
+    for (const r of detail.requested || []) if (r.fromAccount) byBishop.set(r.fromAccount, [...(byBishop.get(r.fromAccount) || []), r]);
+    for (const [account, list] of byBishop) {
+      const to = await userEmail(account);
+      const asker = state.transfers?.find(t => t.id === list[0].id);
+      if (!to || !asker) continue;
+      const names = list.map(r => r.name).join('\n');
+      await send(to, `${titled(asker.toKey, asker.toName)} has asked for ${list.length === 1 ? 'one of your pastors' : `${list.length} of your pastors`}`, [
+        `Dear ${titled(list[0].fromKey, list[0].fromName).split(' ').slice(0, 2).join(' ')},`,
+        `${titled(asker.toKey, asker.toName)} has asked for ${list.length === 1 ? 'this pastor, who is' : 'these pastors, who are'} under you on Kuriake Castle, to be moved under them:\n${names}`,
+        'Please sign in to your Kuriake Castle account and agree or decline each one in your To do list. If you do not answer within 7 days, the office will decide.',
+      ]);
+    }
+    // Each pastor moved.
+    for (const m of detail.moved || []) {
+      const to = await pastorEmail(m.id);
+      if (to) await send(to, `Your bishop is now ${titled(m.toKey, m.to)}`, [`Dear ${m.name},`, `On Kuriake Castle you are now under ${titled(m.toKey, m.to)}${m.from ? ` (before: ${m.from})` : ''}.`, 'If this is not right, please contact the office.']);
+    }
+    // The bishop who asked: what was decided.
+    const answered = new Map();
+    for (const m of [...(detail.moved || []).filter(m => m.toAccount).map(m => ({ ...m, ok: true })), ...(detail.declined || []).filter(d => d.toAccount)]) answered.set(m.toAccount, [...(answered.get(m.toAccount) || []), m]);
+    for (const [account, list] of answered) {
+      const to = await userEmail(account);
+      if (!to) continue;
+      const yes = list.filter(m => m.ok).map(m => m.name), no = list.filter(m => !m.ok).map(m => m.name);
+      await send(to, 'Your request for pastors has been answered', [
+        ...(yes.length ? [`Now under you:\n${yes.join('\n')}`] : []),
+        ...(no.length ? [`Declined (they stay with their bishop):\n${no.join('\n')}`] : []),
+      ]);
+    }
+  }
+
   // Office, 22 Nov: a new bishop (not on our records) has signed up. The office and
   // every Archbishop in good standing are emailed to sign in and confirm them.
   async function notifyNewBishop({ bishop, archbishops }) {
@@ -748,6 +803,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         if (newBishop) notifyNewBishop(newBishop).catch(() => {});
         if (newPastor && !newPastor.test) notifyBishop(newPastor).catch(error => logger.error?.('new-pastor email failed:', error?.message || error));
         if (standing.length) tellStanding(standingState, standing).catch(() => {});
+        if (['movePastors', 'requestPastors', 'answerTransfer'].includes(name) && standingState) tellMoves(standingState, standingState.audit.at(-1)?.detail || {}).catch(error => logger.error?.('pastor-move email failed:', error?.message || error));
         if (['submit', 'update', 'officeEdit', 'choosePhoto', 'approveBishop'].includes(name)) autoPhoto.queue(); // the photo is checked and edited in the background (19 Nov)
         publicCache.at = 0; // office edits and pauses show on the public page at once
         // The office's decision goes to the address the bishop registered with; a mail failure must not undo the decision.

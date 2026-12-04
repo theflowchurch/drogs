@@ -84,6 +84,9 @@ import {
   orderChoicesOf,
   memberWarnings,
   awaitingBishop,
+  bishopChoices,
+  pastorsUnderBishop,
+  pastorsWithBishops,
 } from "./model.mjs";
 import {
   currencyFor,
@@ -1272,6 +1275,7 @@ export default function RegistrationApp({
                   )}
                   {view === "Conflicts" && <StructureConflicts conflicts={conflicts} />}
                   {view === "My pastors" && !office && <BishopTodo state={state} actor={actor} perform={perform} />}
+                  {view === "My pastors" && !office && <AskForPastors state={state} actor={actor} perform={perform} />}
                   {(view === "My pastors" || view === "Pastor lists") && (
                     <Roster
                       state={state}
@@ -2929,8 +2933,8 @@ function NewBishopsTodo({ state, actor, perform }) {
 }
 function BishopTodo({ state, actor, perform }) {
   const waiting = todoFor(state, actor).pastorsToConfirm;
-  if (!waiting.length) return <NewBishopsTodo state={state} actor={actor} perform={perform} />;
-  return <><NewBishopsTodo state={state} actor={actor} perform={perform} /><section className="reg-card reg-todo" aria-labelledby="todo-bishop">
+  if (!waiting.length) return <><TransfersTodo state={state} actor={actor} perform={perform} /><NewBishopsTodo state={state} actor={actor} perform={perform} /></>;
+  return <><TransfersTodo state={state} actor={actor} perform={perform} /><NewBishopsTodo state={state} actor={actor} perform={perform} /><section className="reg-card reg-todo" aria-labelledby="todo-bishop">
     <h2 id="todo-bishop">To do <b className="reg-todo-count">{waiting.length}</b></h2>
     <p>{waiting.length === 1 ? "A pastor has" : `${waiting.length} pastors have`} registered and named you as their bishop. Confirm each one who is under you. You have one week from when each pastor signed up; the date is shown under each name. Anyone not confirmed by then is removed.</p>
     <ul className="reg-todo-list">{waiting.map((r) => <li key={r.userId}>
@@ -2942,6 +2946,104 @@ function BishopTodo({ state, actor, perform }) {
       </span>
     </li>)}</ul>
   </section></>;
+}
+// Office, 4 Dec: requests to move pastors from one bishop to another.
+const TRANSFER_WORDS = { waiting: "Waiting for an answer", approved: "Agreed: moved", declined: "Declined", outdated: "No longer applies (moved meanwhile)", withdrawn: "Withdrawn", closed: "Closed (moved by the office)" };
+function TransferList({ list, perform, office = false }) {
+  const [busy, setBusy] = useState(false);
+  const answer = (ids, approve) => { setBusy(true); perform("answerTransfer", { ids, approve }, approve ? (ids.length === 1 ? "Agreed. The pastor has been moved and told by email." : `Agreed. ${ids.length} pastors moved and told by email.`) : "Declined. The bishop who asked has been told.").finally(() => setBusy(false)); };
+  return <>
+    <ul className="reg-todo-list">{list.map((t) => <li key={t.id}>
+      <Portrait person={{ photo: t.personPhoto, image: t.personImage, name: t.personName }} className="reg-todo-photo" />
+      <span><b>{t.personTitle || "Pastor"} {t.personName}</b><small>{office ? <>From <b>{t.fromName || "no bishop"}</b> to <b>{t.toName}</b></> : <>{t.toName} asks to take this pastor</>}</small><small>Asked {shortDateTime(t.at)}{t.note ? ` · “${t.note}”` : ""}</small></span>
+      <span className="reg-todo-actions">
+        <button type="button" className="reg-primary" disabled={busy} onClick={() => answer([t.id], true)}>Agree</button>
+        <button type="button" className="reg-text danger" disabled={busy} onClick={() => answer([t.id], false)}>Decline</button>
+      </span>
+    </li>)}</ul>
+    {list.length > 1 && <p><button type="button" className="reg-secondary" disabled={busy} onClick={() => { if (confirm(`Agree to all ${list.length}? Each pastor is moved and told by email.`)) answer(list.map((t) => t.id), true); }}>Agree to all {list.length}</button></p>}
+  </>;
+}
+function TransfersTodo({ state, actor, perform }) {
+  const list = todoFor(state, actor).transfersToAnswer;
+  if (!list.length) return null;
+  return <section className="reg-card reg-todo" aria-labelledby="todo-transfers">
+    <h2 id="todo-transfers">Pastors another bishop has asked for <b className="reg-todo-count">{list.length}</b></h2>
+    <p>{list.length === 1 ? "Another bishop has asked for a pastor who is under you." : `Other bishops have asked for ${list.length} pastors who are under you.`} Agree and the pastor moves to them; decline and the pastor stays with you. If you do not answer within 7 days, the office will decide.</p>
+    <TransferList list={list} perform={perform} />
+  </section>;
+}
+// A bishop asks for pastors who are under another bishop (the Bishop Kwabena / Bishop Sompa case).
+function AskForPastors({ state, actor, perform }) {
+  const [q, setQ] = useState(""), [picked, setPicked] = useState([]), [note, setNote] = useState("");
+  const me = state.profiles?.find((p) => p.id === actor.id);
+  const refs = useMemo(() => rosterFrom(state, people), [state]);
+  const all = useMemo(() => pastorsWithBishops(state, refs), [state, refs]);
+  if (!me?.bishopApproved) return null;
+  const myKey = me.referenceId || me.id;
+  const mine = (state.transfers || []).filter((t) => t.toAccount === actor.id).sort((a, b) => b.at.localeCompare(a.at));
+  const asked = new Set(mine.filter((t) => t.status === "waiting").map((t) => t.personId));
+  const found = normalName(q).length < 3 ? [] : all.filter((p) => p.bishopKey !== myKey && (normalName(p.name).includes(normalName(q)) || normalName(p.bishopName).includes(normalName(q)))).slice(0, 40);
+  const chosen = all.filter((p) => picked.includes(p.id));
+  const toggle = (id) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+  return <section className="reg-card reg-ask-pastors" aria-labelledby="ask-pastors">
+    <h2 id="ask-pastors">Ask for pastors under another bishop</h2>
+    <p className="reg-small">For pastors who have come under you but are still listed under another bishop. Find them by their name or their bishop's name, tick them and send the request. Their bishop agrees or declines; after 7 days without an answer, the office decides.</p>
+    <input type="search" className="reg-ask-search" placeholder="Pastor's name, or their bishop's name" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find pastors" />
+    {normalName(q).length >= 3 && !found.length && <p className="reg-small">No pastor found.</p>}
+    {found.length > 0 && <ul className="reg-ask-list">{found.map((p) => <li key={p.id}><label>
+      <input type="checkbox" checked={picked.includes(p.id)} disabled={asked.has(p.id)} onChange={() => toggle(p.id)} />
+      <Portrait person={p} className="reg-todo-photo" />
+      <span><b>{p.title} {p.name}</b><small>{p.bishopName ? `Under ${p.bishopName}` : "No bishop"}{asked.has(p.id) ? " · already asked" : ""}</small></span>
+    </label></li>)}</ul>}
+    {chosen.length > 0 && <div className="reg-ask-send">
+      <p><b>{chosen.length === 1 ? "1 pastor chosen" : `${chosen.length} pastors chosen`}:</b> {chosen.map((p) => p.name).join(", ")}</p>
+      <textarea rows={2} placeholder="A short note for their bishop (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+      <button type="button" className="reg-primary" onClick={() => perform("requestPastors", { ids: picked, note }, "Request sent. Their bishop has been emailed.").then((ok) => { if (ok) { setPicked([]); setNote(""); setQ(""); } })}>Send request</button>
+    </div>}
+    {mine.length > 0 && <>
+      <h3>Your requests</h3>
+      <ul className="reg-ask-mine">{mine.slice(0, 50).map((t) => <li key={t.id}><span><b>{t.personName}</b> <small>from {t.fromName || "no bishop"} · {shortDateTime(t.at)}</small></span><span className={`reg-ask-status ${t.status}`}>{TRANSFER_WORDS[t.status] || t.status}{t.status === "waiting" && <> · <button type="button" className="reg-text" onClick={() => perform("cancelTransfer", { ids: [t.id] }, "Request withdrawn.")}>Withdraw</button></>}</span></li>)}</ul>
+    </>}
+  </section>;
+}
+// Office: inside a bishop's record. Before he is brought down or removed, his pastors go to
+// another bishop: one for all, or a different one for each.
+function MovePastors({ person: b, state, perform }) {
+  const key = b.id.startsWith("new:") ? b.id.slice(4) : b.id; // a bishop who signed up new: his account
+  const refs = useMemo(() => rosterFrom(state, people), [state]);
+  const choices = useMemo(() => bishopChoices(state, refs), [state, refs]);
+  const pastors = useMemo(() => pastorsUnderBishop(state, refs, key), [state, refs, key]);
+  const [open, setOpen] = useState(false), [all, setAll] = useState(""), [each, setEach] = useState({});
+  const requests = (state.transfers || []).filter((t) => t.status === "waiting" && (t.fromKey === key || t.toKey === key));
+  if (!pastors.length && !requests.length) return null;
+  const others = choices.filter((c) => c.key !== key);
+  const target = (id) => each[id] || all;
+  const ready = pastors.filter((p) => target(p.id));
+  const pick = (value, onChange, label) => <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}><option value="">Choose a bishop…</option>{others.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</select>;
+  return <section className="reg-move-pastors">
+    <h3>His pastors <b>{pastors.length}</b></h3>
+    {!open ? <>
+      <p className="reg-small">To bring him down to Reverend or Pastor, or to remove him, move his pastors to another bishop first.</p>
+      {pastors.length > 0 && <button type="button" className="reg-secondary" onClick={() => setOpen(true)}>Move his pastors</button>}
+    </> : <>
+      <label className="reg-move-all"><span>Move all to</span>{pick(all, setAll, "Move all to")}</label>
+      <p className="reg-small">Or choose a different bishop for any one of them:</p>
+      <ul className="reg-move-list">{pastors.map((p) => <li key={p.id}><span><b>{p.title} {p.name}</b>{p.waiting && <small> · waiting for him to confirm them</small>}</span>{pick(each[p.id] || "", (v) => setEach((x) => ({ ...x, [p.id]: v })), `Bishop for ${p.name}`)}</li>)}</ul>
+      <p className="reg-office-actions">
+        <button type="button" className="reg-primary" disabled={!ready.length} onClick={() => {
+          const names = new Map(others.map((c) => [c.key, c.name]));
+          if (!confirm(`Move ${ready.length === 1 ? "1 pastor" : `${ready.length} pastors`}?\n\n${ready.map((p) => `${p.name} → ${names.get(target(p.id))}`).join("\n")}\n\nEach pastor is told by email.`)) return;
+          perform("movePastors", { moves: ready.map((p) => ({ id: p.id, to: target(p.id) })) }, ready.length === 1 ? "1 pastor moved and told by email." : `${ready.length} pastors moved and told by email.`).then((ok) => { if (ok) { setOpen(false); setAll(""); setEach({}); } });
+        }}>Move {ready.length || ""} {ready.length === 1 ? "pastor" : "pastors"}</button>
+        <button type="button" className="reg-text" onClick={() => setOpen(false)}>Cancel</button>
+      </p>
+    </>}
+    {requests.length > 0 && <>
+      <h3>Requests to move pastors <b>{requests.length}</b></h3>
+      <TransferList list={requests} perform={perform} office />
+    </>}
+  </section>;
 }
 // Office, 4 Dec: how many pastors are still waiting for their bishop, by removal day.
 function DeadlineSummary({ list }) {
@@ -2968,6 +3070,11 @@ function OfficeTodo({ state, actor, onOpen, perform }) {
       <ul>{list.slice(0, 6).map((r) => <li key={r.userId}><b>{r.data.name}</b> <small>{note(r)}</small></li>)}{list.length > 6 && <li><small>and {list.length - 6} more</small></li>}</ul>
       <button type="button" className="reg-text" onClick={() => onOpen(view)}>Open {title.toLowerCase().replace(/ \(.*\)/, "")} →</button>
     </div>)}</div>}
+    {todo.transfersDue.length > 0 && <div className="reg-todo-group reg-dupes">
+      <h3>Pastor move requests for the office <b>{todo.transfersDue.length}</b></h3>
+      <p className="reg-small">A bishop asked for these pastors and their bishop has not answered in 7 days (or has no account). Agree to move each pastor, or decline.</p>
+      {perform && <TransferList list={todo.transfersDue} perform={perform} office />}
+    </div>}
     {todo.heldPeople.length > 0 && <div className="reg-todo-group reg-dupes">
       <h3>Possible blocked people <b>{todo.heldPeople.length}</b></h3>
       <p className="reg-small">Their name is close to someone on your Blocked people list (Settings). They are held off the pages until you decide.</p>
@@ -3602,6 +3709,7 @@ function RecordDetails({ person: p, under = [], onOpen, perform, state, actor })
         ? <OfficeEditor registration={p.registration} state={state} perform={perform} actor={actor} />
         : <ReferenceEditor person={p} state={state} perform={perform} actor={actor} />)}
       {perform && state && <PhotoReviewControls person={p} state={state} perform={perform} />}
+      {perform && state && actor?.office && p.role === "bishop" && <MovePastors person={p} state={state} perform={perform} />}
       {actor?.office && api.viewLogAvailable && <WhoLooked person={p.id} />}
     </>
   );

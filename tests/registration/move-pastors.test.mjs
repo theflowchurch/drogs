@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyState, applyAction, todoFor, visibleState, pastorsUnderBishop, pastorsWithBishops, transferDue, TRANSFER_DAYS } from '../../src/registration/model.mjs';
+
+// Office, 4 Dec: pastors move between bishops. A bishop brought down or removed has his
+// pastors moved first; a bishop may ask for pastors from another, who agrees or declines,
+// and after a week without an answer the office decides.
+const office = { id: 'o1', email: 'office@example.com', office: true };
+const kwabena = { id: 'bk', email: 'kwabena@example.com' };
+const sompa = { id: 'bs', email: 'sompa@example.com' };
+const base = { organization: 'First Love', denomination: 'First Love Church', country: 'Ghana', city: 'Accra' };
+const refs = [
+  { id: 'B1', role: 'bishop', name: 'Kwabena Mensah', ...base },
+  { id: 'B2', role: 'bishop', name: 'Paul Sompa', ...base },
+  { id: 'B3', role: 'bishop', name: 'John Lowered', ...base },
+  { id: 'P1', role: 'pastor', name: 'Ama Owusu', bishop: 'Paul Sompa', ...base },
+  { id: 'P2', role: 'pastor', name: 'Kofi Boateng', bishop: 'Paul Sompa', ...base },
+  { id: 'P3', role: 'pastor', name: 'Yaw Darko', bishop: 'John Lowered', ...base },
+  { id: 'P4', role: 'pastor', name: 'Esi Appiah', bishop: 'John Lowered', ...base },
+];
+const profile = (first, last, id, extra = {}) => ({ role: 'bishop', name: `${first} ${last}`, firstName: first, lastName: last, ...base, gender: 'male', dob: '1970-02-01', church: 'Grace', yearAppointed: '2010', yearOrdained: '2014', yearConsecrated: '2020', photoConfirmed: true, photo: `${id}/p.jpg`, consentedAt: '2026-09-29T08:00:00.000Z', phone: '+233201234567', referenceId: id, ...extra });
+const start = () => {
+  let s = applyAction(emptyState(), kwabena, 'submit', { ...profile('Kwabena', 'Mensah', 'B1'), email: kwabena.email }, undefined, refs);
+  s = applyAction(s, sompa, 'submit', { ...profile('Paul', 'Sompa', 'B2'), email: sompa.email }, undefined, refs);
+  for (const p of s.profiles) p.bishopApproved = true;
+  return s;
+};
+
+test('the office cannot bring a bishop down while he still has pastors, then moves them (all or each)', () => {
+  let s = start();
+  assert.deepEqual(pastorsUnderBishop(s, refs, 'B3').map((p) => p.id), ['P4', 'P3']);
+  assert.throws(() => applyAction(s, office, 'editReference', { referenceId: 'B3', fields: { role: 'pastor', title: 'Rev.' } }, undefined, refs), /Move his 2 pastors/);
+  assert.throws(() => applyAction(s, office, 'deleteReference', { referenceId: 'B3' }, undefined, refs), /Move his 2 pastors/);
+  s = applyAction(s, office, 'movePastors', { moves: [{ id: 'P3', to: 'B1' }, { id: 'P4', to: 'B2' }] }, undefined, refs);
+  const now = pastorsWithBishops(s, refs);
+  assert.equal(now.find((p) => p.id === 'P3').bishopName, 'Kwabena Mensah');
+  assert.equal(now.find((p) => p.id === 'P4').bishopName, 'Paul Sompa');
+  assert.equal(pastorsUnderBishop(s, refs, 'B3').length, 0);
+  s = applyAction(s, office, 'editReference', { referenceId: 'B3', fields: { role: 'pastor', title: 'Rev.' } }, undefined, refs);
+  assert.equal(s.audit.find((a) => a.action === 'movePastors').detail.moved.length, 2);
+});
+
+test('a registered pastor moves with their registration and their bishop\'s list', () => {
+  let s = start();
+  const pastor = { id: 'pp1', email: 'ama@example.com' };
+  s = applyAction(s, pastor, 'submit', { ...profile('Ama', 'Owusu', 'P1'), role: 'pastor', title: 'Pastor', email: pastor.email, bishopId: 'B2', bishopName: 'Paul Sompa' }, undefined, refs);
+  s.registrations.find((r) => r.userId === 'pp1').payment = 'verified';
+  s = applyAction(s, sompa, 'claim', { userId: 'pp1' }, undefined, refs);
+  assert.equal(s.registrations.find((r) => r.userId === 'pp1').status, 'confirmed');
+  s = applyAction(s, office, 'movePastors', { moves: [{ id: 'P1', to: 'B1' }] }, undefined, refs);
+  const r = s.registrations.find((x) => x.userId === 'pp1');
+  assert.equal(r.status, 'confirmed', 'still confirmed after the move');
+  assert.equal(r.data.bishopId, 'B1');
+  const row = s.rosters.find((x) => x.pastorId === 'pp1' && x.status === 'active');
+  assert.equal(row.bishopId, 'bk', 'now on Bishop Kwabena\'s list');
+});
+
+test('Bishop Kwabena asks for Bishop Sompa\'s pastors; Sompa approves one and declines one', () => {
+  let s = start();
+  s = applyAction(s, kwabena, 'requestPastors', { ids: ['P1', 'P2'] }, () => `t${Math.random()}`, refs);
+  assert.equal(s.transfers.length, 2);
+  assert.equal(todoFor(visibleState(s, sompa, refs), sompa).transfersToAnswer.length, 2, 'in Sompa\'s To do');
+  assert.equal(todoFor(s, office).transfersDue.length, 0, 'not the office\'s yet');
+  assert.equal(visibleState(s, { id: 'x', email: 'x@example.com' }, refs).transfers.length, 0, 'no one else sees them');
+  assert.throws(() => applyAction(s, kwabena, 'answerTransfer', { ids: [s.transfers[0].id], approve: true }, undefined, refs), /Only the pastor's bishop/);
+  const [a, b] = s.transfers;
+  s = applyAction(s, sompa, 'answerTransfer', { ids: [a.id], approve: true }, undefined, refs);
+  s = applyAction(s, sompa, 'answerTransfer', { ids: [b.id], approve: false }, undefined, refs);
+  const now = pastorsWithBishops(s, refs);
+  assert.equal(now.find((p) => p.id === a.personId).bishopName, 'Kwabena Mensah');
+  assert.equal(now.find((p) => p.id === b.personId).bishopName, 'Paul Sompa');
+  assert.deepEqual(s.transfers.map((t) => t.status), ['approved', 'declined']);
+  assert.throws(() => applyAction(s, kwabena, 'requestPastors', { ids: [a.personId] }, undefined, refs), /already under you/);
+});
+
+test('after a week without an answer the request goes to the office, who may decide', () => {
+  let s = start();
+  s = applyAction(s, kwabena, 'requestPastors', { ids: ['P2'] }, () => 't1', refs);
+  const t = s.transfers[0];
+  assert.equal(transferDue(t, new Date(Date.parse(t.at) + (TRANSFER_DAYS - 1) * 86400000)), false);
+  assert.equal(transferDue(t, new Date(Date.parse(t.at) + TRANSFER_DAYS * 86400000)), true);
+  t.at = new Date(Date.now() - TRANSFER_DAYS * 86400000 - 1000).toISOString();
+  assert.equal(todoFor(s, office).transfersDue.length, 1);
+  s = applyAction(s, office, 'answerTransfer', { ids: ['t1'], approve: true }, undefined, refs);
+  assert.equal(s.transfers[0].decidedAs, 'office');
+  assert.equal(pastorsWithBishops(s, refs).find((p) => p.id === 'P2').bishopName, 'Kwabena Mensah');
+});
+
+test('a request is outdated if the pastor was moved meanwhile, and the asker may withdraw', () => {
+  let s = start();
+  s = applyAction(s, kwabena, 'requestPastors', { ids: ['P1', 'P2'] }, (() => { let n = 0; return () => `t${++n}`; })(), refs);
+  s = applyAction(s, kwabena, 'cancelTransfer', { ids: ['t2'] }, undefined, refs);
+  assert.equal(s.transfers[1].status, 'withdrawn');
+  s = applyAction(s, office, 'movePastors', { moves: [{ id: 'P1', to: 'B3' }] }, undefined, refs);
+  assert.equal(s.transfers[0].status, 'closed', 'the office move closes the request');
+});

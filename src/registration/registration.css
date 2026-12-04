@@ -4496,3 +4496,23 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-deadline-summary ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; max-width: 360px; }
 .reg-deadline-summary li { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; padding: 3px 0; border-bottom: 1px dashed #ead3a0; }
 .reg-deadline-summary li:last-child { border-bottom: 0; }
+
+/* Office, 4 Dec: moving pastors between bishops. */
+.reg-move-pastors{margin-top:18px;padding-top:14px;border-top:1px solid rgba(0,0,0,.1)}
+.reg-move-pastors h3 b,.reg-ask-pastors h2 b{font-weight:600;color:#8a6d2b}
+.reg-move-all{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.reg-move-all span{font-weight:600}
+.reg-move-list,.reg-ask-list,.reg-ask-mine{list-style:none;margin:8px 0;padding:0}
+.reg-move-list li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(0,0,0,.06);flex-wrap:wrap}
+.reg-move-list select,.reg-move-all select{max-width:100%;min-width:220px}
+.reg-ask-search{width:100%;max-width:460px;margin:6px 0 10px}
+.reg-ask-list{max-height:420px;overflow:auto}
+.reg-ask-list label{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid rgba(0,0,0,.06);cursor:pointer}
+.reg-ask-list label span,.reg-ask-mine li span:first-child{display:flex;flex-direction:column}
+.reg-ask-list .reg-todo-photo{width:40px;height:40px}
+.reg-ask-send{margin-top:12px;padding:12px;border-radius:8px;background:#faf6ec}
+.reg-ask-send textarea{width:100%;margin:6px 0 10px}
+.reg-ask-mine li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid rgba(0,0,0,.06);flex-wrap:wrap}
+.reg-ask-status{font-size:.9em;color:#555}
+.reg-ask-status.approved{color:#24703a}
+.reg-ask-status.declined,.reg-ask-status.outdated{color:#8a2b2b}

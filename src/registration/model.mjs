@@ -1198,6 +1198,86 @@ export function bishopKeyed(state, key) {
 // account are removed.
 export const CLAIM_DAYS = 7, CLAIM_REMINDER_DAYS = 4;
 const DAY_MS = 86400000;
+// Office, 4 Dec: moving pastors from one bishop to another. When a bishop is brought down
+// to Reverend or Pastor, or removed, the office moves his pastors first. A bishop may also
+// ask for pastors who are under another bishop; that bishop agrees or declines, and after
+// TRANSFER_DAYS without an answer the request goes to the office (who may decide at any time).
+export const TRANSFER_DAYS = 7;
+// A bishop the pastors can be moved to: a bishop on our list, or an approved bishop who
+// signed up new. key is what a pastor's registration stores (record id, else account id).
+export function bishopTarget(state, references, key) {
+  key = String(key || "");
+  if (!key) return null;
+  const record = overlayReferences(references, state).find((p) => p.id === key && p.role === "bishop");
+  const account = bishopKeyed(state, key) || state.profiles.find((p) => p.id === key && !p.referenceId && p.role === "bishop" && p.bishopApproved);
+  if (!record && !account) return null;
+  return { key, name: record?.name || account.name, accountId: account?.id || null };
+}
+// Every bishop a pastor can be moved to, by name.
+export function bishopChoices(state, references) {
+  const out = overlayReferences(references, state).filter((p) => p.role === "bishop").map((p) => bishopTarget(state, references, p.id)).filter(Boolean);
+  for (const p of state.profiles.filter((p) => !p.referenceId && p.role === "bishop" && p.bishopApproved)) out.push(bishopTarget(state, references, p.id));
+  return out.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+}
+// The bishop a pastor is under now (by the name on their record), or null.
+export function bishopOfPastor(state, references, person) {
+  const name = person?.bishop;
+  if (!name) return null;
+  const choices = bishopChoices(state, references);
+  return choices.find((b) => normalName(b.name) === normalName(name)) || choices.find((b) => namesAlike(b.name, name)) || null;
+}
+// The pastors under a bishop: on the roll, and pastors still waiting for him to confirm them.
+export function pastorsUnderBishop(state, references, key) {
+  const b = bishopTarget(state, references, key);
+  if (!b) return [];
+  const people = directoryPeople(state, references);
+  const list = pastorsOf({ name: b.name }, people).map((p) => ({ id: p.id, name: p.name, title: p.title || "Pastor", userId: p.registration?.userId || "" }));
+  const seen = new Set(list.map((p) => p.userId).filter(Boolean));
+  if (b.accountId)
+    for (const r of state.registrations)
+      if (r.year === state.year && r.data?.role === "pastor" && r.status === "unclaimed" && !seen.has(r.userId) && bishopKeyed(state, r.data.bishopId)?.id === b.accountId)
+        list.push({ id: r.data.referenceId || `new:${r.userId}`, name: r.data.name, title: titleFor(r.data), userId: r.userId, waiting: true });
+  return list.sort((a, b) => a.name.localeCompare(b.name));
+}
+// Every pastor, with the bishop they are under now (for a bishop asking for pastors).
+export function pastorsWithBishops(state, references) {
+  const choices = bishopChoices(state, references);
+  const byName = new Map(choices.map((b) => [normalName(b.name), b]));
+  return directoryPeople(state, references).filter((p) => p.role === "pastor").map((p) => {
+    const b = p.bishop ? byName.get(normalName(p.bishop)) || choices.find((c) => namesAlike(c.name, p.bishop)) : null;
+    return { id: p.id, name: p.name, title: p.title || "Pastor", photo: p.photo || "", image: p.image || "", city: p.city || "", country: p.country || "", denomination: p.denomination || "", bishopKey: b?.key || "", bishopName: b?.name || p.bishop || "" };
+  });
+}
+// Moves one pastor: their record, their registration this year and their bishop's list.
+function movePastor(state, references, id, target, actor, now) {
+  const userIds = new Set();
+  if (id.startsWith("new:")) userIds.add(id.slice(4));
+  else {
+    const extra = (state.extraReferences || []).find((x) => x.id === id);
+    if (extra) extra.bishop = target.name;
+    const owned = officeFields(state, id);
+    owned.add("bishop");
+    state.overrides = { ...(state.overrides || {}), [id]: { ...((state.overrides || {})[id] || {}), bishop: target.name, _officeFields: [...owned] } };
+    for (const p of state.profiles) if (p.referenceId === id) userIds.add(p.id);
+    for (const r of state.registrations) if (r.year === state.year && r.data?.referenceId === id) userIds.add(r.userId);
+  }
+  for (const r of state.registrations.filter((r) => r.year === state.year && userIds.has(r.userId) && r.data?.role === "pastor")) {
+    r.data.bishopId = target.key;
+    r.data.bishopName = target.name;
+    r.updatedAt = now;
+  }
+  // A confirmed pastor stays confirmed. A bishop with no account yet has no list: the line
+  // stays with the office until he signs up.
+  for (const row of state.rosters.filter((x) => x.year === state.year && x.status === "active" && ((!id.startsWith("new:") && x.referenceId === id) || userIds.has(x.pastorId)))) {
+    row.bishopId = target.accountId || "";
+    row.bishopName = target.name;
+    row.movedAt = now;
+    row.movedBy = actor.id;
+  }
+}
+// A request no one has answered for TRANSFER_DAYS (or whose bishop has no account) is the office's.
+export const transferDue = (t, now = new Date()) =>
+  t?.status === "waiting" && (!t.fromAccount || new Date(now) - new Date(t.at) >= TRANSFER_DAYS * DAY_MS);
 // TEST (office, 21 Nov): a test account's bishop has 30 minutes, with a reminder after 15.
 export const TEST_CLAIM_MS = 30 * 60000, TEST_REMINDER_MS = 15 * 60000;
 const claimMs = (r) => (r?.testAccount ? TEST_CLAIM_MS : CLAIM_DAYS * DAY_MS);
@@ -1296,13 +1376,16 @@ export function todoFor(state, actor) {
   if (!actor?.office) {
     // An Archbishop sees the new bishops waiting (only they are given them).
     const bishopsToApprove = mine.filter(r => r.data?.role === 'bishop' && r.status === 'pending' && r.userId !== actor?.id);
-    return { pastorsToConfirm, bishopsToApprove, receiptsToCheck: [], possibleDuplicates: [], heldPeople: [], total: pastorsToConfirm.length + bishopsToApprove.length };
+    // Office, 4 Dec: another bishop asks for pastors who are under this one.
+    const transfersToAnswer = (state.transfers || []).filter(t => t.status === 'waiting' && t.fromAccount === actor?.id);
+    return { pastorsToConfirm, bishopsToApprove, transfersToAnswer, transfersDue: [], receiptsToCheck: [], possibleDuplicates: [], heldPeople: [], total: pastorsToConfirm.length + bishopsToApprove.length + transfersToAnswer.length };
   }
   const bishopsToApprove = mine.filter(r => r.data?.role === 'bishop' && r.status === 'pending');
   const receiptsToCheck = mine.filter(r => r.payment === 'pending' && r.proof && r.status !== 'denied');
   const possibleDuplicates = mine.filter(r => r.possibleRecord && !r.data?.referenceId);
   const heldPeople = mine.filter(r => r.blockHold && r.status !== 'draft');
-  return { pastorsToConfirm, bishopsToApprove, receiptsToCheck, possibleDuplicates, heldPeople, total: pastorsToConfirm.length + bishopsToApprove.length + receiptsToCheck.length + possibleDuplicates.length + heldPeople.length };
+  const transfersDue = (state.transfers || []).filter(t => transferDue(t));
+  return { pastorsToConfirm, bishopsToApprove, transfersToAnswer: [], transfersDue, receiptsToCheck, possibleDuplicates, heldPeople, total: pastorsToConfirm.length + bishopsToApprove.length + transfersDue.length + receiptsToCheck.length + possibleDuplicates.length + heldPeople.length };
 }
 export const registeredBishops = (state) =>
   state.profiles
@@ -1538,6 +1621,11 @@ export function applyAction(
     state.registrations.find(
       (r) => r.userId === (payload.userId || actor.id) && r.year === state.year,
     );
+  // A bishop brought down or removed: his pastors are moved to another bishop first (4 Dec).
+  const mustHaveNoPastors = (key) => {
+    const left = pastorsUnderBishop(state, references, key);
+    if (left.length) throw Error(`Move his ${left.length === 1 ? "pastor" : `${left.length} pastors`} to another bishop first (Move his pastors, on his record).`);
+  };
   if (action === "save" || action === "submit") {
     // While sign-up is paused, nobody new may start or finish a registration;
     // people who already submitted keep full use of their account.
@@ -2039,6 +2127,7 @@ export function applyAction(
     const incoming = Object.fromEntries(Object.entries(payload.data || {}).filter(([k, v]) => EDITABLE.includes(k) && v !== undefined));
     const merged = { ...r.data, ...incoming };
     if (!["bishop", "pastor"].includes(merged.role)) throw Error("Choose Bishop or Pastor.");
+    if (r.data.role === "bishop" && merged.role === "pastor") { const who = state.profiles.find((p) => p.id === r.userId); if (who) mustHaveNoPastors(bishopKey(who)); }
     const data = validateProfile(merged, merged.email || r.data.email, { draft: true, catalog });
     if (incoming.phone && !data.phone) throw Error("Enter the WhatsApp number with its country code.");
     detail = Object.fromEntries(Object.keys(incoming).filter((k) => JSON.stringify(r.data[k] ?? "") !== JSON.stringify(data[k] ?? "")).map((k) => [k, [r.data[k] ?? "", data[k] ?? ""]]));
@@ -2154,6 +2243,79 @@ export function applyAction(
     row.bishopId = target.id; row.movedAt = now; row.movedBy = actor.id;
     const reg = row.pastorId && state.registrations.find((x) => x.userId === row.pastorId && x.year === state.year);
     if (reg) reg.data.bishopId = bishopKey(target);
+  } else if (action === "movePastors") {
+    // Office: pastors to other bishops, one bishop for all or a different one for each.
+    office();
+    const moves = Array.isArray(payload.moves) ? payload.moves : [];
+    if (!moves.length) throw Error("Choose the pastors to move.");
+    const moved = [];
+    for (const m of moves) {
+      const id = String(m?.id || "");
+      const person = pastorsWithBishops(state, references).find((p) => p.id === id) || (id.startsWith("new:") && state.registrations.find((r) => r.userId === id.slice(4) && r.year === state.year && r.data?.role === "pastor") ? { id, name: state.registrations.find((r) => r.userId === id.slice(4) && r.year === state.year).data.name, bishopName: "" } : null);
+      if (!person) throw Error("One of these pastors could not be found. Refresh and try again.");
+      const target = bishopTarget(state, references, m.to);
+      if (!target) throw Error(`Choose the bishop who takes ${person.name}.`);
+      if (target.key === person.bishopKey) continue;
+      movePastor(state, references, id, target, actor, now);
+      for (const t of state.transfers || []) if (t.status === "waiting" && t.personId === id) Object.assign(t, { status: "closed", decidedBy: actor.id, decidedAt: now, note: "Moved by the office" });
+      moved.push({ id, name: person.name, from: person.bishopName || "", to: target.name, toKey: target.key });
+    }
+    detail = { moved };
+  } else if (action === "requestPastors") {
+    // A bishop asks for pastors who are under another bishop (4 Dec).
+    verifiedBishop();
+    if (!profile?.bishopApproved) throw Error("You can ask for pastors once the office has approved you as a bishop.");
+    const me = bishopTarget(state, references, bishopKey(profile));
+    if (!me) throw Error("Your bishop record could not be found. Contact the office.");
+    const ids = [...new Set((payload.ids || []).map(String))];
+    if (!ids.length) throw Error("Choose the pastors you are asking for.");
+    if (ids.length > 200) throw Error("Ask for up to 200 pastors at a time.");
+    const all = new Map(pastorsWithBishops(state, references).map((p) => [p.id, p]));
+    state.transfers = state.transfers || [];
+    const requested = [];
+    for (const id of ids) {
+      const p = all.get(id);
+      if (!p) throw Error("One of these pastors could not be found. Refresh and try again.");
+      if (p.bishopKey === me.key) continue;
+      if (state.transfers.some((t) => t.status === "waiting" && t.personId === id && t.toKey === me.key)) continue;
+      const from = p.bishopKey ? bishopTarget(state, references, p.bishopKey) : null;
+      const t = { id: makeId(), year: state.year, personId: id, personName: p.name, personTitle: p.title, personPhoto: p.photo || "", personImage: p.image || "", fromKey: from?.key || "", fromName: from?.name || p.bishopName || "", fromAccount: from?.accountId || null, toKey: me.key, toName: me.name, toAccount: actor.id, note: String(payload.note || "").trim().slice(0, 500), at: now, status: "waiting" };
+      state.transfers.push(t);
+      requested.push({ id: t.id, personId: id, name: p.name, fromKey: t.fromKey, fromName: t.fromName, fromAccount: t.fromAccount });
+    }
+    if (!requested.length) throw Error("These pastors are already under you or already asked for.");
+    detail = { requested };
+  } else if (action === "answerTransfer") {
+    // The pastors' bishop agrees or declines; the office may decide for him at any time.
+    const ids = new Set((payload.ids || []).map(String));
+    const list = (state.transfers || []).filter((t) => ids.has(t.id));
+    if (!list.length) throw Error("Choose a request.");
+    const approve = payload.approve === true;
+    const moved = [], declined = [];
+    for (const t of list) {
+      if (!actor.office && t.fromAccount !== actor.id) throw Error("Only the pastor's bishop or the office can answer this request.");
+      if (t.status !== "waiting") throw Error(`The request for ${t.personName} was already answered.`);
+      Object.assign(t, { decidedBy: actor.id, decidedAt: now, decidedAs: actor.office ? "office" : "bishop" });
+      if (!approve) { t.status = "declined"; declined.push({ id: t.personId, name: t.personName, toName: t.toName, toAccount: t.toAccount }); continue; }
+      const p = pastorsWithBishops(state, references).find((x) => x.id === t.personId);
+      const target = bishopTarget(state, references, t.toKey);
+      // Someone else moved this pastor meanwhile: the request no longer applies.
+      if (!p || !target || (p.bishopKey || "") !== (t.fromKey || "")) { t.status = "outdated"; continue; }
+      movePastor(state, references, t.personId, target, actor, now);
+      t.status = "approved";
+      for (const o of state.transfers) if (o !== t && o.status === "waiting" && o.personId === t.personId) Object.assign(o, { status: "closed", decidedBy: actor.id, decidedAt: now, note: `Moved to ${target.name}` });
+      moved.push({ id: t.personId, name: t.personName, from: t.fromName, to: target.name, toKey: target.key, toAccount: t.toAccount });
+    }
+    detail = { moved, declined };
+  } else if (action === "cancelTransfer") {
+    const ids = new Set((payload.ids || []).map(String));
+    const list = (state.transfers || []).filter((t) => ids.has(t.id) && t.status === "waiting");
+    if (!list.length) throw Error("Choose a request.");
+    for (const t of list) {
+      if (!actor.office && t.toAccount !== actor.id) throw Error("Only the bishop who asked, or the office, can withdraw this request.");
+      Object.assign(t, { status: "withdrawn", decidedBy: actor.id, decidedAt: now });
+    }
+    detail = { withdrawn: list.length };
   } else if (action === "hideReference") {
     office();
     const id = String(payload.referenceId || "");
@@ -2172,6 +2334,7 @@ export function applyAction(
     if (fields.dob && (!/^\d{4}-\d{2}-\d{2}$/.test(fields.dob) || !Number.isFinite(Date.parse(fields.dob)) || new Date(fields.dob).toISOString().slice(0, 10) !== fields.dob || fields.dob < "1900-01-01" || fields.dob >= new Date().toISOString().slice(0, 10))) throw Error("Enter a valid date of birth in the past.");
     for (const k of ["yearAppointed", "yearOrdained", "yearConsecrated"]) if (fields[k] && !/^(19|20)\d{2}$/.test(fields[k])) throw Error("Enter a four-digit year or leave it blank.");
     const previous = overlayReferences(references, state).find(p => p.id === id);
+    if (previous?.role === 'bishop' && fields.role === 'pastor') mustHaveNoPastors(id);
     const owned = officeFields(state, id);
     for (const k of Object.keys(fields)) if (k !== 'photo') owned.add(k);
     state.overrides = { ...(state.overrides || {}), [id]: { ...((state.overrides || {})[id] || {}), ...fields, _officeFields: [...owned], deleted: false } };
@@ -2206,6 +2369,7 @@ export function applyAction(
     office();
     const id = String(payload.referenceId || "");
     if (!id) throw Error("Select a record.");
+    if (payload.deleted !== false) mustHaveNoPastors(id);
     state.overrides = { ...(state.overrides || {}), [id]: { ...((state.overrides || {})[id] || {}), deleted: payload.deleted !== false } };
     if (payload.deleted === false) delete state.overrides[id].deleted;
     detail = { deleted: payload.deleted !== false };
@@ -2517,6 +2681,8 @@ export function visibleState(state, actor, references, people = references) {
       (r) => actor.office || r.bishopId === actor.id,
     ),
     audit: state.audit.filter((r) => actor.office || r.actor === actor.id),
+    // Requests to move pastors: the office sees all; a bishop sees those he sent or must answer.
+    transfers: (state.transfers || []).filter((t) => actor.office || t.toAccount === actor.id || t.fromAccount === actor.id),
     directory: actor.office ? directoryFor(state, references) : directoryFor(state, references).filter((p) => !waiting || p.role === "bishop").map(scrubContacts),
     roll: waiting ? [] : publicRoll(state, people),
     waitingForBishop: waiting,
