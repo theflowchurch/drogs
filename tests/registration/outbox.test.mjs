@@ -65,27 +65,14 @@ test('2 Dec: the group face search reads which photo matches (or none)', async (
   assert.equal(await sameFaceAmong({ fetcher: reply('{"match": 0}'), key: 'k', a: img, others: [img, img] }), -1);
   assert.equal(await sameFaceAmong({ fetcher: reply('{"match": 9}'), key: 'k', a: img, others: [img, img] }), -1, 'a number out of range is no match');
 });
-test('3 Dec: with an OpenAI key the photo work goes to OpenAI: checks as JSON, the uniform edit with the person first', async () => {
-  const { samePersonPhotos, editPortrait, isOpenAI } = await import('../../src/server/auto-photo.mjs');
-  const sharp = (await import('sharp')).default;
-  const img = await sharp({ create: { width: 40, height: 50, channels: 3, background: '#ccc' } }).png().toBuffer();
-  const calls = [];
-  const fetcher = async (url, opts) => {
-    calls.push({ url, auth: opts.headers.authorization, body: opts.body });
-    if (url.endsWith('/chat/completions')) return { ok: true, json: async () => ({ choices: [{ message: { content: '{"same": true}' } }] }) };
-    return { ok: true, json: async () => ({ data: [{ b64_json: img.toString('base64') }] }) };
-  };
-  assert.ok(isOpenAI('sk-proj-abc') && !isOpenAI('AIzaSyX'));
-  assert.equal(await samePersonPhotos({ fetcher, key: 'sk-test', a: img, b: img }), true);
-  assert.equal(calls[0].url, 'https://api.openai.com/v1/chat/completions');
-  assert.equal(calls[0].auth, 'Bearer sk-test');
-  const sent = JSON.parse(calls[0].body);
-  assert.equal(sent.response_format.type, 'json_object');
-  assert.equal(sent.messages[0].content.filter((c) => c.type === 'image_url').length, 2);
-  const edited = await editPortrait({ fetcher, key: 'sk-test', photo: img, group: 'pastor-male-ud' });
-  assert.ok(edited.length > 0, 'the edited picture comes back');
-  assert.equal(calls[1].url, 'https://api.openai.com/v1/images/edits');
-  assert.equal(calls[1].body.get('model'), 'gpt-image-1');
-  assert.match(calls[1].body.get('prompt'), /Image 1 is the PHOTO OF THE PERSON/);
-  assert.ok(calls[1].body.getAll('image[]').length >= 2, 'the person and the uniform examples');
+test('4 Dec: photos use Gemini only; there is no OpenAI option and a saved OpenAI key is ignored', async () => {
+  const { configuration } = await import('../../src/server/config.mjs');
+  const env = Object.fromEntries('DB_HOST DB_NAME DB_USER DB_PASSWORD SITE_ACCESS_CODE ADMIN_ACCESS_CODE SMTP_HOST SMTP_USER SMTP_PASSWORD R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY'.split(' ').map((k) => [k, 'x']));
+  Object.assign(env, { APP_URL: 'https://kuriakecastle.org', SESSION_SECRET: 's'.repeat(40), ADMIN_EMAILS: 'office@example.com', SMTP_FROM: 'a@example.com', R2_ACCOUNT_ID: 'a'.repeat(32) });
+  const { describeSettings } = await import('../../src/server/settings.mjs');
+  assert.equal(configuration({ ...env, OPENAI_API_KEY: 'sk-x', GEMINI_API_KEY: '' }).photoKey, '');
+  assert.equal(configuration({ ...env, OPENAI_API_KEY: 'sk-x', GEMINI_API_KEY: 'AIzaY' }).photoKey, 'AIzaY');
+  assert.ok(!describeSettings({}).some((s) => s.key === 'OPENAI_API_KEY'));
+  const { readFile } = await import('node:fs/promises');
+  assert.doesNotMatch(await readFile(new URL('../../src/server/auto-photo.mjs', import.meta.url), 'utf8'), /api\.openai\.com/);
 });

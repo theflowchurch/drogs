@@ -10,7 +10,6 @@ export const SETTINGS = [
   ['SMTP_FROM', 'From address', 'e.g. Kuriake Castle <no-reply@notifications.kuriakecastle.org>'],
   ['PAYSTACK_PUBLIC_KEY', 'Paystack public key', 'Starts with pk_live_. From the Paystack dashboard: Settings › API Keys & Webhooks.'],
   ['PAYSTACK_SECRET_KEY', 'Paystack secret key', 'Starts with sk_live_. Used by the server to confirm each payment.'],
-  ['OPENAI_API_KEY', 'OpenAI API key (photos)', 'From platform.openai.com › API keys (starts with sk-). Edits new photos to the official look, checks they are the same person, and finds people who signed up again under another name. Used instead of Gemini when set.'],
   ['GEMINI_API_KEY', 'Gemini API key (photos)', 'From Google AI Studio (aistudio.google.com › Get API key). New bishops and pastors we have no photo for get their photo edited to the official look automatically.'],
   ['TELEGRAM_BOT_TOKEN', 'Telegram bot token', 'From @BotFather. Every “Any issues?” report is posted to the channel below as well as emailed.'],
   ['TELEGRAM_CHAT_ID', 'Telegram chat ID', 'The channel or group the bot posts to. Channels look like -1001234567890. Add the bot as an admin of the channel first.'],
@@ -81,7 +80,7 @@ export async function writeSettings(pool, values, actor, config = {}) {
 }
 // For the Paystack keys the office also sees whether what is saved is a real key
 // (never the key itself).
-const KEY_SHAPE = { PAYSTACK_PUBLIC_KEY: /^pk_(live|test)_[A-Za-z0-9]+$/, PAYSTACK_SECRET_KEY: /^sk_(live|test)_[A-Za-z0-9]+$/, RESEND_API_KEY: /^re_[A-Za-z0-9_]+$/, RESEND_WEBHOOK_SECRET: /^whsec_[A-Za-z0-9+/=]+$/, OPENAI_API_KEY: /^sk-[A-Za-z0-9_-]+$/, GEMINI_API_KEY: /^AIza[0-9A-Za-z_-]+$/ };
+const KEY_SHAPE = { PAYSTACK_PUBLIC_KEY: /^pk_(live|test)_[A-Za-z0-9]+$/, PAYSTACK_SECRET_KEY: /^sk_(live|test)_[A-Za-z0-9]+$/, RESEND_API_KEY: /^re_[A-Za-z0-9_]+$/, RESEND_WEBHOOK_SECRET: /^whsec_[A-Za-z0-9+/=]+$/, GEMINI_API_KEY: /^AIza[0-9A-Za-z_-]+$/ };
 export const describeSettings = stored => SETTINGS.map(([key, label, hint]) => ({ key, label, hint, set: Boolean(stored[key]),
   // Not secrets: the office sees the addresses in use.
   ...(['SMTP_FROM', 'SUPPORT_EMAIL'].includes(key) && stored[key] ? { value: String(stored[key]) } : {}),

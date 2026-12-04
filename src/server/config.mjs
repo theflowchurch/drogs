@@ -32,9 +32,8 @@ export function configuration(env = process.env) {
     // Office, 3 Dec: Resend's webhook signing secret (whsec_…), so Resend can tell us when an email failed.
     resendWebhookSecret: env.RESEND_WEBHOOK_SECRET?.trim() || '',
     geminiKey: env.GEMINI_API_KEY?.trim() || '',
-    // Office, 3 Dec: OpenAI does the photo work when its key is saved; Gemini only without it.
-    openaiKey: env.OPENAI_API_KEY?.trim() || '',
-    photoKey: env.OPENAI_API_KEY?.trim() || env.GEMINI_API_KEY?.trim() || '',
+    // Office, 4 Dec: Gemini only (the OpenAI option was removed; a saved OpenAI key is ignored).
+    photoKey: env.GEMINI_API_KEY?.trim() || '',
     // Resend, when a key is present, replaces whatever SMTP server the host was given.
     smtp: env.RESEND_API_KEY?.trim()
       ? { host: 'smtp.resend.com', port: 465, secure: true, auth: { user: 'resend', pass: env.RESEND_API_KEY.trim() }, connectionTimeout: 15000, socketTimeout: 20000 }
