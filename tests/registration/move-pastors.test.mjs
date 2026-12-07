@@ -117,3 +117,27 @@ test('a bishop the office added in Admin and later removed leaves the Order page
   s = applyAction(s, office, 'deleteReference', { referenceId: id }, undefined, refs);
   assert.equal(patchBishop({ name: 'Stanley Osei-Bonsu', rosterId: id }, liveRoll(refs, publicOverlay(s, refs))), null);
 });
+
+test('7 Dec exception: only pastors due on 8 December move to the same time on 9 December, once', async () => {
+  const { syncRoll, claimDeadline, CLAIM_DAYS: days } = await import('../../src/registration/model.mjs');
+  const pastor = (userId, submittedAt, extra = {}) => ({ userId, year: 2027, status: 'unclaimed', submittedAt, claimReminderAt: '2026-12-05T10:00:00Z', oneWeekNoticeAt: '2026-12-02T20:55:00Z', data: { role: 'pastor', name: userId }, ...extra });
+  // As on the live site: every earlier one-time fix has already run.
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, refs, 'x').officeFixes.filter((id) => id !== 'eighth-to-ninth-2026-12-07');
+  let s = { ...emptyState(), officeFixes: done, registrations: [
+    pastor('a', '2026-12-01T09:15:00Z'), pastor('b', '2026-12-01T23:59:00Z'),
+    pastor('c', '2026-12-02T08:00:00Z'), pastor('d', '2026-12-06T08:00:00Z'),
+    pastor('e', '2026-12-01T09:15:00Z', { status: 'confirmed' }),
+  ] };
+  s = syncRoll(s, refs, 'x');
+  const due = Object.fromEntries(s.registrations.map((r) => [r.userId, claimDeadline(r)]));
+  assert.equal(days, 7);
+  assert.equal(due.a, '2026-12-09T09:15:00.000Z');
+  assert.equal(due.b, '2026-12-09T23:59:00.000Z');
+  assert.equal(due.c, '2026-12-09T08:00:00.000Z', 'already due on the 9th: unchanged');
+  assert.equal(due.d, '2026-12-13T08:00:00.000Z', 'other days unchanged');
+  assert.equal(s.registrations.find((r) => r.userId === 'e').claimWaitFrom, undefined, 'confirmed pastors untouched');
+  assert.equal(s.registrations.find((r) => r.userId === 'a').claimReminderAt, '2026-12-05T10:00:00Z', 'no new reminder');
+  assert.ok(s.officeFixes.includes('eighth-to-ninth-2026-12-07'));
+  const again = syncRoll(s, refs, 'x');
+  assert.equal(claimDeadline((again || s).registrations.find((r) => r.userId === 'a')), '2026-12-09T09:15:00.000Z', 'never a second day');
+});

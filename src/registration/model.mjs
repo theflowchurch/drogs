@@ -308,6 +308,9 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // one week from when they signed up, but never less than three days from today, and
   // never more than the two weeks they were promised.
   { id: 'back-to-one-week-2026-12-02', backToOneWeek: true },
+  // Office, 7 Dec: one exception. The pastors due to be removed on 8 December get one day
+  // more (the same time on 9 December). No other day changes, and nobody is emailed.
+  { id: 'eighth-to-ninth-2026-12-07', oneDayMore: { day: '2026-12-08' } },
   { id: 'office-moves-keep-photo-2026-12-03', officeMovesKeepPhoto: true },
   // Office, 3 Dec: nobody shows their own upload after a move; the portrait we hold comes back
   // (and is put in the right uniform by the photo service).
@@ -531,6 +534,14 @@ export function syncRoll(state, people, version) {
   }
   // Office, 26 Nov: one week instead of two. Pastors already waiting keep whichever comes
   // first, their old deadline or one week from today, so nobody is removed at once.
+  for (const f of fixes.filter(f => f.oneDayMore)) {
+    next.registrations = (next.registrations || []).map(r => {
+      if (r.data?.role !== 'pastor' || r.status !== 'unclaimed' || r.testAccount || r.manual) return r;
+      const from = Math.max(Date.parse(r.submittedAt || r.createdAt || '') || 0, Date.parse(r.claimWaitFrom || '') || 0);
+      if (!from || new Date(from + 7 * 86400000).toISOString().slice(0, 10) !== f.oneDayMore.day) return r;
+      return { ...r, claimWaitFrom: new Date(from + 86400000).toISOString() };
+    });
+  }
   if (fixes.some(f => f.oneWeekDeadline)) {
     const now = Date.now();
     next.registrations = (next.registrations || []).map(r => {
