@@ -3755,6 +3755,7 @@ function OfficeEditor({ registration: r, state, perform, actor }) {
           <button type="button" className="reg-secondary" onClick={() => perform("markPaid", { userId: r.userId, paid: true, note: note || "Received by the office" }, r.status === "draft" ? "Marked as paid. Their sign-up is finished if nothing is missing." : "Marked as paid.")}>Mark paid (other means)</button>
         )}
         {/* Office, 8 Dec: paid but never pressed the final Submit. */}
+        {r.status !== "draft" && r.missingAtFinish && <p className="reg-side-note">Finished for them after payment. Still missing: <b>{r.missingAtFinish}</b> They were emailed to fill it in; you can also use Edit details.</p>}
         {r.status === "draft" && r.payment === "verified" && <button type="button" className="reg-primary" onClick={() => { if (confirm(`Finish ${d.name}'s sign-up for them? It is submitted exactly as if they had pressed Submit themselves.`)) perform("officeSubmit", { userId: r.userId }, `${d.name}'s sign-up is finished.`); }}>Finish sign-up for them</button>}
       </div>
       <div className="reg-office-actions">

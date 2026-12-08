@@ -23,14 +23,20 @@ test('the office marks an unfinished sign-up paid: it is finished at once, as th
   assert.throws(() => applyAction(s, office, 'officeSubmit', { userId: 'bm' }, undefined, refs), /not finished/);
 });
 
-test('a paid sign-up with something missing stays unfinished, with the reason shown to the office', () => {
-  let s = applyAction(emptyState(), bishop, 'save', { ...details, photo: '' }, undefined, refs);
+test('a paid sign-up with a detail missing is finished anyway; what is missing is kept until they fill it in', () => {
+  let s = applyAction(emptyState(), bishop, 'save', { ...details, phone: '' }, undefined, refs);
   s = applyAction(s, office, 'markPaid', { userId: 'bm', paid: true }, undefined, refs);
-  const r = s.registrations[0];
+  let r = s.registrations[0];
   assert.equal(r.payment, 'verified');
-  assert.equal(r.status, 'draft');
-  assert.ok(r.finishProblem);
-  assert.throws(() => applyAction(s, office, 'officeSubmit', { userId: 'bm' }, undefined, refs));
+  assert.equal(r.status, 'confirmed', 'paid, so in good standing');
+  assert.match(r.missingAtFinish, /WhatsApp/);
+  s = applyAction(s, bishop, 'update', { phone: '+233242957984' }, undefined, refs);
+  assert.equal(s.registrations[0].missingAtFinish, undefined);
+});
+
+test('a member cannot skip the checks themselves', () => {
+  const s = applyAction(emptyState(), bishop, 'save', { ...details, phone: '' }, undefined, refs);
+  assert.throws(() => applyAction(s, bishop, 'submit', { ...details, phone: '', consentedAt: new Date().toISOString(), photoConfirmed: true, finishAnyway: true }, undefined, refs), /WhatsApp/);
 });
 
 test('a Paystack payment recorded by the server: the server finishes the sign-up (autoFinish)', () => {

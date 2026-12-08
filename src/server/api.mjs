@@ -286,9 +286,24 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       if (bishop) newPastor = { test: Boolean(r.testAccount), pastor: r.data, to: bishopReg?.data?.email || bishop.email || '', bishopName: canonicalPersonName(listedRef?.id, listedRef?.name || bishopReg?.data?.name || bishop.name || ''), bishopTitle: listedRef?.title || (bishopReg?.data ? titleFor(bishopReg.data) : 'Bishop'), bishopUser: bishop.id };
       else if (listed?.email) newPastor = { test: Boolean(r.testAccount), pastor: r.data, to: listed.email, bishopName: canonicalPersonName(listed.id, listed.name), bishopTitle: listed.title || 'Bishop', bishopUser: '', unregistered: true };
     }
-    return { newBishop, newPastor };
+    // Finished for them with a detail missing (8 Dec): they are asked to fill it in.
+    const missing = submitted && r.missingAtFinish ? { userId, name: r.data?.name || '', title: titleFor(r.data || {}), to: r.data?.email || '', problem: r.missingAtFinish } : null;
+    return { newBishop, newPastor, missing };
   }
-  function sendSubmitNotices({ newBishop, newPastor }) {
+  async function tellMissing({ userId, name, title, to, problem }) {
+    const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [userId]);
+    to = u?.email || to;
+    if (!to) return;
+    const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const dear = `${title || ''} ${String(name || '').trim().split(/\s+/)[0] || ''}`.trim();
+    const lines = ['Thank you: your payment has been received and your registration on Kuriake Castle is complete.',
+      'One detail is still missing from your registration. Please sign in to Kuriake Castle and complete it on your profile:'];
+    await mailer.sendMail(brandedMail({ from: config.from, to, subject: 'Your registration is complete: one detail to fill in',
+      text: `Dear ${dear},\n\n${lines[0]}\n\n${lines[1]}\n${problem}\n\nKuriake Castle`,
+      html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px">${esc(lines[1])}</p><p style="margin:0 0 18px;padding:12px 14px;background:#fff7e6;border:1px solid #f1c56b;border-radius:8px;color:#5c3d00"><b>${esc(problem)}</b></p><p style="margin:0">Kuriake Castle</p>` }));
+  }
+  function sendSubmitNotices({ newBishop, newPastor, missing }) {
+    if (missing) tellMissing(missing).catch(error => logger.error?.('missing-detail email failed:', error?.message || error));
     // TEST (office, 21 Nov): a test pastor's bishop is not emailed; only the pastor gets emails.
     if (newBishop) notifyNewBishop(newBishop).catch(() => {});
     if (newPastor && !newPastor.test) notifyBishop(newPastor).catch(error => logger.error?.('new-pastor email failed:', error?.message || error));
@@ -845,7 +860,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           payload.proofHash = bytes ? createHash('sha256').update(bytes).digest('hex') : '';
           payload.rates = await todaysRates();
         } else { delete payload.receiptText; delete payload.receiptAi; delete payload.proofHash; delete payload.rates; }
-        let reviewed = null, newPastor = null, newBishop = null, standing = [], standingState = null;
+        let reviewed = null, newPastor = null, newBishop = null, missing = null, standing = [], standingState = null;
         try { await transaction(pool, async conn => {
           const before = await readState(conn, true);
           if (['save', 'submit', 'update'].includes(name) && payload.photo && !assignedPortrait(before, actor, payload.photo)) await assertOwnedMedia(conn, actor, payload.photo, 'portrait');
@@ -871,7 +886,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           // The sign-up's own emails, also when it was finished for them (8 Dec).
           const finishedId = name === 'submit' ? actor.id : (['officeSubmit', 'markPaid'].includes(name) && payload.userId) || '';
           const was = before.registrations.find(x => x.userId === actor.id && x.year === before.year);
-          if (finishedId && before.registrations.find(x => x.userId === finishedId && x.year === before.year)?.status === 'draft') ({ newBishop, newPastor } = submitNotices(after, finishedId, true));
+          if (finishedId && before.registrations.find(x => x.userId === finishedId && x.year === before.year)?.status === 'draft') ({ newBishop, newPastor, missing } = submitNotices(after, finishedId, true));
           else if (name === 'update' && was?.data?.bishopId !== undefined) {
             const r = after.registrations.find(x => x.userId === actor.id && x.year === after.year);
             if (r?.data?.bishopId && r.data.bishopId !== was?.data?.bishopId) ({ newPastor } = submitNotices(after, actor.id, false));
@@ -889,7 +904,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           });
           return blockedResponse(config);
         }
-        sendSubmitNotices({ newBishop, newPastor });
+        sendSubmitNotices({ newBishop, newPastor, missing: name === 'submit' ? null : missing });
         if (standing.length) tellStanding(standingState, standing).catch(() => {});
         if (['movePastors', 'requestPastors', 'answerTransfer'].includes(name) && standingState) tellMoves(standingState, standingState.audit.at(-1)?.detail || {}).catch(error => logger.error?.('pastor-move email failed:', error?.message || error));
         if (['submit', 'update', 'officeEdit', 'choosePhoto', 'approveBishop'].includes(name)) autoPhoto.queue(); // the photo is checked and edited in the background (19 Nov)

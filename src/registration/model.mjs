@@ -1606,6 +1606,8 @@ export function parseRoster(text) {
     phone,
   }));
 }
+// Only the server sets this (a browser cannot send it): finish a paid sign-up with details missing.
+const FINISH_ANYWAY = Symbol("finishAnyway");
 export function applyAction(
   source,
   actor,
@@ -1643,7 +1645,7 @@ export function applyAction(
     const member = state.profiles.find((p) => p.id === r.userId);
     const by = { id: r.userId, email: member?.email || r.data.email || "" };
     try {
-      const done = applyAction(state, by, "submit", { ...r.data, consentedAt: r.data.consentedAt || now, photoConfirmed: true }, makeId, references);
+      const done = applyAction(state, by, "submit", { ...r.data, consentedAt: r.data.consentedAt || now, photoConfirmed: true, [FINISH_ANYWAY]: true }, makeId, references);
       Object.assign(state, done);
       const after = state.registrations.find((x) => x.userId === r.userId && x.year === state.year);
       if (after) { after.finishedFor = actor.id === r.userId ? "auto" : actor.id; delete after.finishProblem; delete after.finishTriedAt; }
@@ -1659,8 +1661,13 @@ export function applyAction(
     const pause = pauseFor(state, payload.entrance);
     if (pause.closed && !state.registrations.some((x) => x.userId === actor.id && x.year === state.year && x.status !== "draft"))
       throw Error(pause.notice || SIGNUP_PAUSED);
+    // Paid but not finished (8 Dec): the sign-up is finished even with a detail missing;
+    // what is missing is kept and they are emailed to fill it in.
+    const anyway = payload[FINISH_ANYWAY] === true;
+    let missing = "";
+    if (anyway) try { validateProfile(payload, actor.email, { catalog }); } catch (error) { missing = error.message; }
     const data = validateProfile(payload, actor.email, {
-      draft: action === "save",
+      draft: action === "save" || anyway,
       catalog,
     });
     data.referenceId = ownRecord(references, state, data);
@@ -1723,6 +1730,7 @@ export function applyAction(
           ? "pending"
           : "unclaimed";
     if (action === "submit") r.submittedAt = now;
+    if (action === "submit") { if (missing) r.missingAtFinish = missing; else delete r.missingAtFinish; }
     // TEST (office, 21 Nov): a test account skips payment and is marked as a test.
     if (action === "submit" && isTestEmail(state, actor.email)) {
       r.testAccount = true;
@@ -1773,6 +1781,7 @@ export function applyAction(
     }
     if (r.resubmit) { r.resubmit = false; r.resubmittedAt = now; }
     r.updatedAt = now;
+    delete r.missingAtFinish; // their details now pass in full (8 Dec)
     const wasData = source.registrations.find((x) => x.userId === actor.id && x.year === state.year)?.data || {};
     detail = Object.fromEntries(Object.keys(payload).filter((k) => k in r.data && JSON.stringify(r.data[k]) !== JSON.stringify(wasData[k])).map((k) => [k, r.data[k]]));
     holdForPublic(state, r, previous, Object.keys(payload), now);
