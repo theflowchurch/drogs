@@ -270,6 +270,29 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     }
     return told;
   }
+  // Who is told about a sign-up just submitted (or a pastor who just changed bishop):
+  // a new bishop's Archbishops (newBishop), and a pastor's bishop (newPastor, 17 Nov).
+  function submitNotices(after, userId, submitted) {
+    let newBishop = null, newPastor = null;
+    const r = after.registrations.find(x => x.userId === userId && x.year === after.year);
+    if (!r || r.status === 'draft') return { newBishop, newPastor };
+    if (submitted && !r.testAccount && newBishopWaiting(after, r)) newBishop = { bishop: r.data, archbishops: after.profiles.filter(p => isArchbishop(after, p.id)).map(p => { const reg = after.registrations.find(x => x.userId === p.id && x.year === after.year); return { name: reg?.data?.name || p.name, email: reg?.data?.email || p.email || '' }; }) };
+    if (r.data?.role === 'pastor' && r.status === 'unclaimed' && r.data.bishopId) {
+      const bishop = bishopKeyed(after, r.data.bishopId);
+      const bishopReg = bishop && after.registrations.find(x => x.userId === bishop.id && x.year === after.year);
+      // A bishop on our list who has not registered yet is emailed at the address we hold for them.
+      const listed = !bishop && people.find(p => p.id === r.data.bishopId && p.role === 'bishop');
+      const listedRef = people.find(p => p.id === (bishop?.referenceId || r.data.bishopId) && p.role === 'bishop');
+      if (bishop) newPastor = { test: Boolean(r.testAccount), pastor: r.data, to: bishopReg?.data?.email || bishop.email || '', bishopName: canonicalPersonName(listedRef?.id, listedRef?.name || bishopReg?.data?.name || bishop.name || ''), bishopTitle: listedRef?.title || (bishopReg?.data ? titleFor(bishopReg.data) : 'Bishop'), bishopUser: bishop.id };
+      else if (listed?.email) newPastor = { test: Boolean(r.testAccount), pastor: r.data, to: listed.email, bishopName: canonicalPersonName(listed.id, listed.name), bishopTitle: listed.title || 'Bishop', bishopUser: '', unregistered: true };
+    }
+    return { newBishop, newPastor };
+  }
+  function sendSubmitNotices({ newBishop, newPastor }) {
+    // TEST (office, 21 Nov): a test pastor's bishop is not emailed; only the pastor gets emails.
+    if (newBishop) notifyNewBishop(newBishop).catch(() => {});
+    if (newPastor && !newPastor.test) notifyBishop(newPastor).catch(error => logger.error?.('new-pastor email failed:', error?.message || error));
+  }
   // A Paystack payment is recorded once Paystack confirms it belongs to this person and this
   // year's registration (the page they return to after paying, or the check below).
   async function recordPaystackFor(actor, reference) {
@@ -321,8 +344,34 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     }
     return recorded;
   }
+  // Office, 8 Dec: once a payment has come through, an unfinished sign-up is finished
+  // automatically. Half an hour's grace first, so someone still on the page can press
+  // Submit themselves; a sign-up that cannot be finished is retried once they change it.
+  async function finishPaid(now = Date.now()) {
+    const state = await transaction(pool, conn => readState(conn));
+    const ago = t => now - (Date.parse(t || '') || 0) >= 30 * 60000;
+    const due = state.registrations.filter(r => r.year === state.year && r.status === 'draft' && r.payment === 'verified'
+      && ago(r.updatedAt) && ago(r.paymentReviewedAt) && !(r.finishTriedAt && r.finishTriedAt >= (r.updatedAt || '')));
+    for (const r of due) {
+      const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [r.userId]);
+      let notices = null, standing = [], after = null;
+      await transaction(pool, async conn => {
+        const before = await readState(conn, true);
+        const cur = before.registrations.find(x => x.userId === r.userId && x.year === before.year);
+        if (cur?.status !== 'draft' || cur.payment !== 'verified') return;
+        after = applyAction(before, { id: r.userId, email: u?.email || r.data?.email || '' }, 'autoFinish', { userId: r.userId }, undefined, people);
+        standing = newlyStanding(before, after);
+        for (const x of standing) x.standingMailAt = new Date().toISOString();
+        await persistState(conn, before, after);
+        notices = submitNotices(after, r.userId, true);
+      }).catch(error => console.error('finishing a paid sign-up failed:', error?.message || error));
+      if (notices) { sendSubmitNotices(notices); publicCache.at = 0; autoPhoto.queue(); }
+      if (standing.length) tellStanding(after, standing).catch(() => {});
+    }
+  }
   async function sweepDeadlines(now = Date.now()) {
     await sweepPaystack(now).catch(error => console.error('Paystack check failed:', error?.message || error));
+    await finishPaid(now).catch(error => console.error('finishing paid sign-ups failed:', error?.message || error));
     const state = await transaction(pool, conn => readState(conn, true));
     const { remind, expire } = claimDeadlines(state, now);
     const told = await noticeTwoWeeks(state, now).catch(error => { console.error('one-week notice failed:', error?.message || error); return new Set(); });
@@ -779,6 +828,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const { name, payload = {} } = await jsonBody(request);
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new HttpError(400, 'Invalid action data.');
         if (name === 'recordPaystack') throw new HttpError(400, 'Payments are recorded after Paystack confirms them.');
+        if (name === 'autoFinish') throw new HttpError(400, 'Unknown action.');
         // Read the receipt before taking the global state lock: OCR can take a
         // few seconds, and must not block unrelated registrations.
         // The day's exchange rates go with a registration once, for its receipt check (2 Dec).
@@ -818,25 +868,13 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           standingState = after;
           await persistState(conn, before, after);
           if (name === 'reviewBishop') reviewed = after.registrations.find(r => r.userId === payload.userId && r.year === after.year);
-          if (name === 'submit') {
-            const r = after.registrations.find(x => x.userId === actor.id && x.year === after.year);
-            if (r && !r.testAccount && newBishopWaiting(after, r)) newBishop = { bishop: r.data, archbishops: after.profiles.filter(p => isArchbishop(after, p.id)).map(p => { const reg = after.registrations.find(x => x.userId === p.id && x.year === after.year); return { name: reg?.data?.name || p.name, email: reg?.data?.email || p.email || '' }; }) };
-          }
-          // A pastor who has just registered under a registered bishop: that bishop is told (17 Nov).
-          // ... or has just changed to a different bishop on their profile.
+          // The sign-up's own emails, also when it was finished for them (8 Dec).
+          const finishedId = name === 'submit' ? actor.id : (['officeSubmit', 'markPaid'].includes(name) && payload.userId) || '';
           const was = before.registrations.find(x => x.userId === actor.id && x.year === before.year);
-          if (name === 'submit' || (name === 'update' && was?.data?.bishopId !== undefined)) {
+          if (finishedId && before.registrations.find(x => x.userId === finishedId && x.year === before.year)?.status === 'draft') ({ newBishop, newPastor } = submitNotices(after, finishedId, true));
+          else if (name === 'update' && was?.data?.bishopId !== undefined) {
             const r = after.registrations.find(x => x.userId === actor.id && x.year === after.year);
-            const changed = name === 'submit' || (r?.data?.bishopId && r.data.bishopId !== was?.data?.bishopId);
-            if (changed && r?.data?.role === 'pastor' && r.status === 'unclaimed' && r.data.bishopId) {
-              const bishop = bishopKeyed(after, r.data.bishopId);
-              const bishopReg = bishop && after.registrations.find(x => x.userId === bishop.id && x.year === after.year);
-              // A bishop on our list who has not registered yet is emailed at the address we hold for them.
-              const listed = !bishop && people.find(p => p.id === r.data.bishopId && p.role === 'bishop');
-              const listedRef = people.find(p => p.id === (bishop?.referenceId || r.data.bishopId) && p.role === 'bishop');
-              if (bishop) newPastor = { test: Boolean(r.testAccount), pastor: r.data, to: bishopReg?.data?.email || bishop.email || '', bishopName: canonicalPersonName(listedRef?.id, listedRef?.name || bishopReg?.data?.name || bishop.name || ''), bishopTitle: listedRef?.title || (bishopReg?.data ? titleFor(bishopReg.data) : 'Bishop'), bishopUser: bishop.id };
-              else if (listed?.email) newPastor = { test: Boolean(r.testAccount), pastor: r.data, to: listed.email, bishopName: canonicalPersonName(listed.id, listed.name), bishopTitle: listed.title || 'Bishop', bishopUser: '', unregistered: true };
-            }
+            if (r?.data?.bishopId && r.data.bishopId !== was?.data?.bishopId) ({ newPastor } = submitNotices(after, actor.id, false));
           }
         }); } catch (error) {
           if (error?.code !== BLOCKED) throw error;
@@ -851,9 +889,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           });
           return blockedResponse(config);
         }
-        // TEST (office, 21 Nov): a test pastor's bishop is not emailed; only the pastor gets emails.
-        if (newBishop) notifyNewBishop(newBishop).catch(() => {});
-        if (newPastor && !newPastor.test) notifyBishop(newPastor).catch(error => logger.error?.('new-pastor email failed:', error?.message || error));
+        sendSubmitNotices({ newBishop, newPastor });
         if (standing.length) tellStanding(standingState, standing).catch(() => {});
         if (['movePastors', 'requestPastors', 'answerTransfer'].includes(name) && standingState) tellMoves(standingState, standingState.audit.at(-1)?.detail || {}).catch(error => logger.error?.('pastor-move email failed:', error?.message || error));
         if (['submit', 'update', 'officeEdit', 'choosePhoto', 'approveBishop'].includes(name)) autoPhoto.queue(); // the photo is checked and edited in the background (19 Nov)

@@ -9,28 +9,39 @@ const bishop = { id: 'bm', email: 'morrison@example.com' };
 const refs = [{ id: 'B1', role: 'bishop', name: 'Morrison Addo', organization: 'United Denominations', denomination: 'Lighthouse Chapel International', city: 'Asamankese', country: 'Ghana' }];
 const details = { role: 'bishop', name: 'Morrison Addo', firstName: 'Morrison', lastName: 'Addo', organization: 'United Denominations', denomination: 'Lighthouse Chapel International', country: 'Ghana', city: 'Asamankese', gender: 'male', dob: '1977-04-01', church: 'Asamankese', yearAppointed: '2010', yearOrdained: '2014', yearConsecrated: '2020', photo: 'bm/p.jpg', email: bishop.email, phone: '+233242957984', referenceId: 'B1' };
 
-test('the office marks an unfinished sign-up paid and finishes it for them; they are confirmed as their own Submit would', () => {
+test('the office marks an unfinished sign-up paid: it is finished at once, as their own Submit would', () => {
   let s = applyAction(emptyState(), bishop, 'save', details, undefined, refs);
   assert.equal(s.registrations[0].status, 'draft');
   assert.throws(() => applyAction(s, office, 'officeSubmit', { userId: 'bm' }, undefined, refs), /payment is not in/);
   assert.throws(() => applyAction(s, bishop, 'officeSubmit', { userId: 'bm' }, undefined, refs), /Office access/);
   s = applyAction(s, office, 'markPaid', { userId: 'bm', paid: true, note: 'Paystack receipt sent by email' }, undefined, refs);
-  assert.equal(s.registrations[0].payment, 'verified');
-  s = applyAction(s, office, 'officeSubmit', { userId: 'bm' }, undefined, refs);
   const r = s.registrations[0];
+  assert.equal(r.payment, 'verified');
   assert.equal(r.status, 'confirmed', 'a listed bishop is confirmed at once');
-  assert.equal(r.submittedByOffice, 'o1');
+  assert.equal(r.finishedFor, 'o1');
   assert.ok(r.data.consentedAt);
   assert.throws(() => applyAction(s, office, 'officeSubmit', { userId: 'bm' }, undefined, refs), /not finished/);
 });
 
-test('a Paystack payment recorded by the server on an unfinished sign-up lets the office finish it', () => {
+test('a paid sign-up with something missing stays unfinished, with the reason shown to the office', () => {
+  let s = applyAction(emptyState(), bishop, 'save', { ...details, photo: '' }, undefined, refs);
+  s = applyAction(s, office, 'markPaid', { userId: 'bm', paid: true }, undefined, refs);
+  const r = s.registrations[0];
+  assert.equal(r.payment, 'verified');
+  assert.equal(r.status, 'draft');
+  assert.ok(r.finishProblem);
+  assert.throws(() => applyAction(s, office, 'officeSubmit', { userId: 'bm' }, undefined, refs));
+});
+
+test('a Paystack payment recorded by the server: the server finishes the sign-up (autoFinish)', () => {
   let s = applyAction(emptyState(), bishop, 'save', details, undefined, refs);
   s = applyAction(s, bishop, 'recordPaystack', { reference: 'KC-1', amount: 117000, currency: 'GHS', expectedMinor: 117000 }, undefined, refs);
   assert.equal(s.registrations[0].payment, 'verified');
-  s = applyAction(s, office, 'officeSubmit', { userId: 'bm' }, undefined, refs);
+  assert.equal(s.registrations[0].status, 'draft');
+  s = applyAction(s, bishop, 'autoFinish', { userId: 'bm' }, undefined, refs);
   assert.equal(s.registrations[0].status, 'confirmed');
   assert.equal(s.registrations[0].paymentMethod, 'paystack');
+  assert.equal(s.registrations[0].finishedFor, 'auto');
 });
 
 // Against a real database when one is given (as in CI and before publishing).
@@ -52,22 +63,27 @@ test('every 10 minutes, an unrecorded Paystack checkout is checked with Paystack
       after.registrations[0].paystackQuotes = [{ userId: 'bm', role: 'bishop', year: after.year, usd: 100, rate: 11.7, amount: 117000, currency: 'GHS', expiresAt: Date.now() - 3600000, reference: 'KC-paid' }];
       await persistState(conn, before, after);
     });
-    const asked = [];
+    const asked = [], mails = [];
     const fetcher = async (url) => {
       asked.push(url);
       const year = (await transaction(pool, (c) => readState(c))).year;
       const data = { status: 'success', amount: 117000, currency: 'GHS', reference: 'KC-paid', customer: { email: bishop.email }, metadata: { registrationUser: 'bm', registrationYear: year, quoteReference: 'KC-paid', custom_fields: [{ variable_name: 'registration', value: `${year} bishop` }] } };
       return { ok: true, json: async () => ({ status: true, data }) };
     };
-    const api = createApi({ pool, config: { paystack: 'sk_test_x', admins: [], from: 'a@b.c' }, auth: { actor: async () => null }, mailer: { sendMail: async () => { throw Error('no email may be sent'); } }, fetcher });
+    const api = createApi({ pool, config: { paystack: 'sk_test_x', admins: [], from: 'a@b.c' }, auth: { actor: async () => null }, mailer: { sendMail: async (m) => { mails.push(m); return {}; } }, fetcher });
     await api.sweepDeadlines();
     assert.ok(asked.some((u) => u.endsWith('/transaction/verify/KC-paid')));
     const r = (await transaction(pool, (c) => readState(c))).registrations[0];
     assert.equal(r.payment, 'verified');
     assert.equal(r.paystackReference, 'KC-paid');
-    assert.equal(r.status, 'draft', 'still for the office (or them) to finish');
+    assert.equal(r.status, 'draft', 'half an hour for them to press Submit themselves');
+    assert.equal(mails.length, 0, 'no email for recording the payment');
     const n = asked.length;
     await api.sweepDeadlines();
     assert.equal(asked.length, n, 'not asked again within 10 minutes');
+    await api.sweepDeadlines(Date.now() + 31 * 60000);
+    const done = (await transaction(pool, (c) => readState(c))).registrations[0];
+    assert.equal(done.status, 'pending', 'submitted for them automatically (a bishop not on the list waits for the Archbishops)');
+    assert.equal(done.finishedFor, 'auto');
   } finally { await pool.end(); await root.query(`DROP DATABASE ${db}`); await root.end(); }
 });

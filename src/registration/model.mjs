@@ -1637,6 +1637,22 @@ export function applyAction(
     const left = pastorsUnderBishop(state, references, key);
     if (left.length) throw Error(`Move his ${left.length === 1 ? "pastor" : `${left.length} pastors`} to another bishop first (Move his pastors, on his record).`);
   };
+  // Finishes a paid, unfinished sign-up as the member's own Submit would (8 Dec).
+  // Returns true, or the reason it could not be finished (also kept on the record).
+  const finishFor = (r) => {
+    const member = state.profiles.find((p) => p.id === r.userId);
+    const by = { id: r.userId, email: member?.email || r.data.email || "" };
+    try {
+      const done = applyAction(state, by, "submit", { ...r.data, consentedAt: r.data.consentedAt || now, photoConfirmed: true }, makeId, references);
+      Object.assign(state, done);
+      const after = state.registrations.find((x) => x.userId === r.userId && x.year === state.year);
+      if (after) { after.finishedFor = actor.id === r.userId ? "auto" : actor.id; delete after.finishProblem; delete after.finishTriedAt; }
+      return true;
+    } catch (error) {
+      r.finishProblem = error.message; r.finishTriedAt = now;
+      return error.message;
+    }
+  };
   if (action === "save" || action === "submit") {
     // While sign-up is paused, nobody new may start or finish a registration;
     // people who already submitted keep full use of their account.
@@ -2195,23 +2211,22 @@ export function applyAction(
     detail = { payment: [r.payment, payload.paid ? "verified" : "unpaid"] };
     if (payload.paid) {
       r.payment = "verified"; r.paymentMethod = "manual"; r.paymentNote = String(payload.note || "").trim(); r.paymentReviewedAt = now; r.paymentSubmittedAt = r.paymentSubmittedAt || now; r.nonrefundableAt = r.nonrefundableAt || now;
+      // Office, 8 Dec: once paid, an unfinished sign-up is finished at once.
+      if (r.status === "draft") detail.finished = finishFor(r);
     } else {
       r.payment = "unpaid"; r.paymentMethod = ""; r.paymentNote = String(payload.note || "").trim(); r.paymentReviewedAt = now;
     }
-  } else if (action === "officeSubmit") {
+  } else if (action === "officeSubmit" || action === "autoFinish") {
     // Office, 8 Dec: someone who paid but never pressed the final Submit (Bishop Morrison
-    // Addo). The office finishes the sign-up for them, exactly as their own Submit would.
-    office();
+    // Addo). The sign-up is finished for them, exactly as their own Submit would. autoFinish
+    // is the server's own check (never from a browser); a problem is noted, not thrown.
+    if (action === "officeSubmit") office();
     const r = registration();
     if (!r || r.status !== "draft") throw Error("Select a sign-up that is not finished.");
     if (r.payment !== "verified") throw Error("Their payment is not in yet. Mark it paid first, or wait for Paystack to confirm it.");
-    const member = state.profiles.find((p) => p.id === r.userId);
-    const by = { id: r.userId, email: member?.email || r.data.email || "" };
-    const done = applyAction(state, by, "submit", { ...r.data, consentedAt: r.data.consentedAt || now, photoConfirmed: true }, makeId, references);
-    Object.assign(state, done);
-    const after = state.registrations.find((x) => x.userId === r.userId && x.year === state.year);
-    if (after) after.submittedByOffice = actor.id;
-    detail = { finishedFor: r.data.name };
+    const done = finishFor(r);
+    if (action === "officeSubmit" && done !== true) throw Error(done);
+    detail = { finishedFor: r.data.name, finished: done };
   } else if (action === "setVisibility") {
     office();
     const r = registration();
