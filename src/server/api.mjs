@@ -270,7 +270,59 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     }
     return told;
   }
+  // A Paystack payment is recorded once Paystack confirms it belongs to this person and this
+  // year's registration (the page they return to after paying, or the check below).
+  async function recordPaystackFor(actor, reference) {
+    const result = await paymentJson(fetcher, `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, { headers: { Authorization: `Bearer ${config.paystack}` } });
+    const tx = result?.data;
+    if (!result?.status || tx?.status !== 'success') throw new HttpError(400, 'This payment has not been confirmed yet.');
+    // The payment has to belong to this person and this registration, not merely exist.
+    if (String(tx.customer?.email || '').toLowerCase() !== actor.email.toLowerCase()) throw new HttpError(400, 'This payment was made under a different email address.');
+    const metadata = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata || '{}') : tx.metadata;
+    const tag = (metadata?.custom_fields || []).find(f => f.variable_name === 'registration')?.value;
+    const snapshot = await transaction(pool, conn => readState(conn));
+    const saved = snapshot.registrations.find(r => r.userId === actor.id && r.year === snapshot.year);
+    const storedQuote = saved?.paystackQuotes?.find(q => q.reference === reference);
+    // Old Inline v1 payments can still be verified after deployment. New
+    // hosted payments must match their frozen amount exactly, with no margin.
+    if (!storedQuote && metadata?.quoteReference) throw new HttpError(400, 'This checkout does not belong to this registration.');
+    const legacyMinimum = storedQuote ? null : await paystackMinimum(snapshot, actor, tx.currency, fetcher);
+    await transaction(pool, async conn => {
+      const before = await readState(conn, true);
+      if (!String(tag || '').startsWith(`${before.year} `)) throw new HttpError(400, 'This payment is not for this year’s registration.');
+      const current = before.registrations.find(r => r.userId === actor.id && r.year === before.year);
+      if (current?.payment === 'verified' && current.paystackReference === reference) return;
+      const quote = current?.paystackQuotes?.find(q => q.reference === reference);
+      if (storedQuote && !quote) throw new HttpError(400, 'This checkout is no longer available. Contact the office.');
+      if (quote) validateQuotedPayment(tx, quote, actor, before.year, reference);
+      let after;
+      try { after = applyAction(before, actor, 'recordPaystack', { reference, amount: tx.amount, currency: tx.currency, expectedMinor: quote?.amount ?? legacyMinimum }); }
+      catch (error) { throw new HttpError(400, error.message); }
+      await persistState(conn, before, after);
+    });
+  }
+  // Office, 8 Dec (Bishop Morrison Addo): someone who paid but never came back to the site had
+  // no payment recorded. Every 10 minutes, checkouts started in the last 30 days that are
+  // still unpaid are checked with Paystack, and a confirmed one is recorded. No emails.
+  let paystackSweptAt = 0;
+  async function sweepPaystack(now = Date.now()) {
+    if (!config.paystack || now - paystackSweptAt < 10 * 60000) return 0;
+    paystackSweptAt = now;
+    const state = await transaction(pool, conn => readState(conn));
+    let recorded = 0, asked = 0;
+    for (const r of state.registrations.filter(x => x.year === state.year && x.payment !== 'verified' && x.status !== 'denied' && x.paystackQuotes?.length)) {
+      const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [r.userId]);
+      if (!u?.email) continue;
+      for (const q of [...r.paystackQuotes].reverse().filter(q => q.reference && (!q.expiresAt || now - q.expiresAt < 30 * 86400000))) {
+        if (++asked > 40) return recorded; // a few at a time; the rest next time
+        try { await recordPaystackFor({ id: r.userId, email: u.email }, q.reference); recorded++; publicCache.at = 0; break; }
+        catch { /* not paid, or not this person's: left as it is */ }
+      }
+    }
+    return recorded;
+  }
   async function sweepDeadlines(now = Date.now()) {
+    await sweepPaystack(now).catch(error => console.error('Paystack check failed:', error?.message || error));
     const state = await transaction(pool, conn => readState(conn, true));
     const { remind, expire } = claimDeadlines(state, now);
     const told = await noticeTwoWeeks(state, now).catch(error => { console.error('one-week notice failed:', error?.message || error); return new Set(); });
@@ -925,33 +977,7 @@ ${others.length ? `<p><b>${photoIssue ? 'Other Updates' : 'Updates Needed'}</b><
         await rateLimit(pool, config, `paystack:${actor.id}`, 20, 600000);
         const { reference } = await jsonBody(request);
         if (typeof reference !== 'string' || !/^[A-Za-z0-9._=-]{6,100}$/.test(reference)) throw new HttpError(400, 'Invalid payment reference.');
-        const result = await paymentJson(fetcher, `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, { headers: { Authorization: `Bearer ${config.paystack}` } });
-        const tx = result?.data;
-        if (!result?.status || tx?.status !== 'success') throw new HttpError(400, 'This payment has not been confirmed yet.');
-        // The payment has to belong to this person and this registration, not merely exist.
-        if (String(tx.customer?.email || '').toLowerCase() !== actor.email.toLowerCase()) throw new HttpError(400, 'This payment was made under a different email address.');
-        const metadata = typeof tx.metadata === 'string' ? JSON.parse(tx.metadata || '{}') : tx.metadata;
-        const tag = (metadata?.custom_fields || []).find(f => f.variable_name === 'registration')?.value;
-        const snapshot = await transaction(pool, conn => readState(conn));
-        const saved = snapshot.registrations.find(r => r.userId === actor.id && r.year === snapshot.year);
-        const storedQuote = saved?.paystackQuotes?.find(q => q.reference === reference);
-        // Old Inline v1 payments can still be verified after deployment. New
-        // hosted payments must match their frozen amount exactly, with no margin.
-        if (!storedQuote && metadata?.quoteReference) throw new HttpError(400, 'This checkout does not belong to this registration.');
-        const legacyMinimum = storedQuote ? null : await paystackMinimum(snapshot, actor, tx.currency, fetcher);
-        await transaction(pool, async conn => {
-          const before = await readState(conn, true);
-          if (!String(tag || '').startsWith(`${before.year} `)) throw new HttpError(400, 'This payment is not for this year’s registration.');
-          const current = before.registrations.find(r => r.userId === actor.id && r.year === before.year);
-          if (current?.payment === 'verified' && current.paystackReference === reference) return;
-          const quote = current?.paystackQuotes?.find(q => q.reference === reference);
-          if (storedQuote && !quote) throw new HttpError(400, 'This checkout is no longer available. Contact the office.');
-          if (quote) validateQuotedPayment(tx, quote, actor, before.year, reference);
-          let after;
-          try { after = applyAction(before, actor, 'recordPaystack', { reference, amount: tx.amount, currency: tx.currency, expectedMinor: quote?.amount ?? legacyMinimum }); }
-          catch (error) { throw new HttpError(400, error.message); }
-          await persistState(conn, before, after);
-        });
+        await recordPaystackFor(actor, reference);
         publicCache.at = 0;
         return json({ ok: true });
       }

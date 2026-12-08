@@ -2188,7 +2188,8 @@ export function applyAction(
     // Fee received some other way (cash, transfer) or a payment mark undone.
     office();
     const r = registration();
-    if (!r || r.status === "draft") throw Error("Select a submitted registration.");
+    // Office, 8 Dec: a sign-up not finished yet can be marked paid too (then finished for them).
+    if (!r) throw Error("Select a registration.");
     if (r.paymentMethod === "paystack" && r.payment === "verified" && payload.paid === false)
       throw Error("A Paystack payment cannot be marked unpaid; refund it in Paystack instead.");
     detail = { payment: [r.payment, payload.paid ? "verified" : "unpaid"] };
@@ -2197,6 +2198,20 @@ export function applyAction(
     } else {
       r.payment = "unpaid"; r.paymentMethod = ""; r.paymentNote = String(payload.note || "").trim(); r.paymentReviewedAt = now;
     }
+  } else if (action === "officeSubmit") {
+    // Office, 8 Dec: someone who paid but never pressed the final Submit (Bishop Morrison
+    // Addo). The office finishes the sign-up for them, exactly as their own Submit would.
+    office();
+    const r = registration();
+    if (!r || r.status !== "draft") throw Error("Select a sign-up that is not finished.");
+    if (r.payment !== "verified") throw Error("Their payment is not in yet. Mark it paid first, or wait for Paystack to confirm it.");
+    const member = state.profiles.find((p) => p.id === r.userId);
+    const by = { id: r.userId, email: member?.email || r.data.email || "" };
+    const done = applyAction(state, by, "submit", { ...r.data, consentedAt: r.data.consentedAt || now, photoConfirmed: true }, makeId, references);
+    Object.assign(state, done);
+    const after = state.registrations.find((x) => x.userId === r.userId && x.year === state.year);
+    if (after) after.submittedByOffice = actor.id;
+    detail = { finishedFor: r.data.name };
   } else if (action === "setVisibility") {
     office();
     const r = registration();

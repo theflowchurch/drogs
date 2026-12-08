@@ -3754,6 +3754,8 @@ function OfficeEditor({ registration: r, state, perform, actor }) {
         ) : (
           <button type="button" className="reg-secondary" onClick={() => perform("markPaid", { userId: r.userId, paid: true, note: note || "Received by the office" }, "Marked as paid.")}>Mark paid (other means)</button>
         )}
+        {/* Office, 8 Dec: paid but never pressed the final Submit. */}
+        {r.status === "draft" && r.payment === "verified" && <button type="button" className="reg-primary" onClick={() => { if (confirm(`Finish ${d.name}'s sign-up for them? It is submitted exactly as if they had pressed Submit themselves.`)) perform("officeSubmit", { userId: r.userId }, `${d.name}'s sign-up is finished.`); }}>Finish sign-up for them</button>}
       </div>
       <div className="reg-office-actions">
         <label className="reg-inline">Status
@@ -4765,7 +4767,7 @@ function BishopApprovals({ records, directory = [], state, actor, perform, canEd
       )}
       {selected && !reviewing && (
         <Dialog title={`${titleFor(selected.data)} ${selected.data.name}`} onClose={() => setSelectedId(null)}>
-          {selected.status === "draft" && <p className="reg-status-message unclaimed"><b>Sign-up not finished.</b> {selected.data.name} has started signing up but has not {selected.payment === "unpaid" ? "paid and " : ""}submitted yet, so there is nothing for the office to confirm. {selected.data.referenceId ? "They chose their existing record, so they will be confirmed automatically once they pay and submit." : "Once they pay and submit, a new bishop will appear under Awaiting approval."}</p>}
+          {selected.status === "draft" && <p className="reg-status-message unclaimed"><b>Sign-up not finished.</b> {selected.data.name} has started signing up but has not {selected.payment === "unpaid" ? "paid and " : ""}submitted yet, so there is nothing for the office to confirm. {selected.data.referenceId ? "They chose their existing record, so they will be confirmed automatically once they pay and submit." : "Once they pay and submit, a new bishop will appear under Awaiting approval."}{selected.payment === "verified" ? <> <b>Their payment is in{selected.paymentMethod === "paystack" ? " (Paystack)" : ""}</b>: if they cannot finish, press <b>Finish sign-up for them</b> below.</> : selected.paystackQuotes?.length ? <> They started a Paystack payment on {longDate(new Date((selected.paystackQuotes.at(-1).expiresAt || 0) - 15 * 60000).toISOString().slice(0, 10))}. If it went through, the site finds it with Paystack within 10 minutes; if they paid another way, use <b>Mark paid (other means)</b> below.</> : null}</p>}
           <ProfileDetails record={selected} directory={directory} />
           {state && <OfficeEditor registration={selected} state={state} perform={perform} actor={actor} />}
         </Dialog>
