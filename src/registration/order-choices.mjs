@@ -50,20 +50,26 @@ export function putInGroup(g, card) {
   (g.all || g.people).push(card);
 }
 const KEPT = new Set(['emeritus']);
+const CHURCH_SECTIONS = new Set(['united-denominations', 'first-love-church', 'affiliated-denominations']);
 export function applyOrderChoices(groups, choices, cardFor) {
   if (!choices || !Object.keys(choices).length) return groups;
   const lists = (g) => [g.people || [], ...(g.all ? [g.all] : []), ...(g.parts || []).map((p) => p.people)];
   for (const [id, chosen] of Object.entries(choices)) {
     const existing = [];
     // Office, 10 Dec: Emeritus is the office's to keep; a bishop's own choice never takes them off it.
+    // His church groups follow his choice only if he chose a church group, and his councils and
+    // para-church groups only if he chose one of those: choosing none of a kind leaves him as he is.
+    const kindOf = (g) => (CHURCH_SECTIONS.has(g.section) ? 'church' : 'other');
+    const findGroup = (slug) => groups.find((x) => x.slug === slug) || groups.find((x) => (x.parts || []).some((p) => p.slug === slug));
+    const kinds = new Set(chosen.map((c) => findGroup(c.slug)).filter(Boolean).map(kindOf));
     for (const g of groups) for (const list of lists(g)) for (let i = list.length - 1; i >= 0; i--)
-      if (list[i].rosterId === id) { existing.push({ group: g.slug, card: list[i] }); if (!KEPT.has(g.slug)) list.splice(i, 1); }
+      if (list[i].rosterId === id) { existing.push({ group: g.slug, card: list[i] }); if (!KEPT.has(g.slug) && kinds.has(kindOf(g))) list.splice(i, 1); }
     const base = existing[0]?.card || cardFor(id);
     if (!base) continue;
     for (const { slug, role } of chosen) {
       // A whole group (UD Ghana West), or one part of a group (a First Love church, a council).
       const g = groups.find((x) => x.slug === slug) || groups.find((x) => (x.parts || []).some((p) => p.slug === slug));
-      if (!g || (KEPT.has(g.slug) && lists(g).some((l) => l.some((c) => c.rosterId === id)))) continue;
+      if (!g || (lists(g).some((l) => l.some((c) => c.rosterId === id)) && (KEPT.has(g.slug) || !kinds.has(kindOf(g))))) continue;
       const before = existing.find((e) => e.group === g.slug)?.card;
       const peers = g.parts?.find((p) => p.slug === slug)?.people || g.people || [];
       // A council's cards name the council; a church group's name the church.
@@ -89,7 +95,8 @@ export function applyOrderChoices(groups, choices, cardFor) {
 const nameKey = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const CHURCH_ORGS = new Set(['united-denominations', 'first-love-church', 'affiliated-denominations']);
 export function withOrderGroups(list, structure, choices = {}) {
-  const bySlug = new Map(), byPerson = new Map();
+  const bySlug = new Map(), byPerson = new Map(), kindBySlug = new Map(), kindByName = new Map();
+  let keptName = '';
   const add = (id, name) => { if (!byPerson.has(id)) byPerson.set(id, new Set()); byPerson.get(id).add(name); };
   // Office, 10 Dec: a church group (UD Ghana Central, UD Africa, a First Love church) holds a bishop
   // only while his record is in that church's group, as on the Order pages; a bishop who moved
@@ -98,6 +105,10 @@ export function withOrderGroups(list, structure, choices = {}) {
   for (const g of structure?.groups || []) for (const o of g.organisations || []) for (const x of o.directoryGroups || []) {
     if (!x.slug || !x.name) continue;
     bySlug.set(x.slug, x.name);
+    const kind = CHURCH_ORGS.has(o.slug) ? 'church' : 'other';
+    kindBySlug.set(x.slug, kind); kindByName.set(x.name, kind);
+    for (const part of x.parts || []) if (part.slug) kindBySlug.set(part.slug, kind);
+    if (KEPT.has(x.slug)) keptName = x.name;
     const cards = x.parts ? x.parts.flatMap((part) => part.people || []) : x.people || [];
     const count = {};
     for (const p of cards) { const k = groupOf.get(p.rosterId); if (k) count[k] = (count[k] || 0) + 1; }
@@ -108,7 +119,12 @@ export function withOrderGroups(list, structure, choices = {}) {
       if (p.rosterId) add(p.rosterId, x.name); else if (p.name && p.bishop !== false) add(`name:${nameKey(p.name)}`, x.name);
     }
   }
-  for (const [id, chosen] of Object.entries(choices || {})) if (chosen?.length) byPerson.set(id, new Set(chosen.map((c) => bySlug.get(c.slug)).filter(Boolean)));
+  // As on the pages (10 Dec): Emeritus stays, and a kind of group he chose none of stays as it was.
+  for (const [id, chosen] of Object.entries(choices || {})) if (chosen?.length) {
+    const kinds = new Set(chosen.map((c) => kindBySlug.get(c.slug)).filter(Boolean));
+    const kept = [...(byPerson.get(id) || [])].filter((name) => name === keptName || !kinds.has(kindByName.get(name)));
+    byPerson.set(id, new Set([...kept, ...chosen.map((c) => bySlug.get(c.slug)).filter(Boolean)]));
+  }
   const own = (p) => byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || (p.role === 'bishop' ? byPerson.get(`name:${nameKey(p.name)}`) : null) || null;
   const bishops = new Map();
   for (const p of list) if (p.role === 'bishop' && own(p)) bishops.set(nameKey(p.name), own(p));

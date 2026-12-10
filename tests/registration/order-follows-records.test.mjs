@@ -28,3 +28,31 @@ test('a bishop who chose UD Ghana Central at sign-up stays on Emeritus as well',
   }
   assert.ok(ids(after, 'adjutancy').includes('B118'));
 });
+
+test('a bishop\'s own choice moves him only within the kind of group he chose; a kind he chose none of stays as it was', () => {
+  const before = groupsWith({});
+  assert.ok(ids(before, 'ud-senex-council').includes('B325') && ids(before, 'ud-africa').includes('B325'));
+  // He chose a church group only: his church group follows, his council stays.
+  let after = groupsWith({ orderChoices: { B325: [{ slug: 'ud-ghana-central', role: '' }] } });
+  assert.ok(ids(after, 'ud-ghana-central').includes('B325'));
+  assert.ok(!ids(after, 'ud-africa').includes('B325'));
+  assert.ok(ids(after, 'ud-senex-council').includes('B325'));
+  // He chose a council only: his councils follow, his church group stays.
+  after = groupsWith({ orderChoices: { B325: [{ slug: '1965-committee', role: '' }] } });
+  assert.ok(ids(after, '1965-committee').includes('B325'));
+  assert.ok(!ids(after, 'ud-senex-council').includes('B325'));
+  assert.ok(ids(after, 'ud-africa').includes('B325'));
+});
+
+test('Admin\'s group filter follows the same rule', async () => {
+  const { withOrderGroups } = await import('../../src/registration/order-choices.mjs');
+  const { ORGANISATIONS } = await import('../../src/registration/ministry-organisations.mjs');
+  const list = people.filter((p) => ['B325', 'B35'].includes(p.id));
+  const out = withOrderGroups(list, ORGANISATIONS, { B325: [{ slug: 'ud-ghana-central', role: '' }], B35: [{ slug: 'ud-ghana-central', role: '' }] });
+  const of = (id) => out.find((p) => p.id === id).orderGroups.join(' | ');
+  assert.match(of('B325'), /Senex/);
+  assert.match(of('B325'), /Ghana Central/);
+  assert.doesNotMatch(of('B325'), /UD Africa/);
+  assert.match(of('B35'), /Emeritus/);
+  assert.match(of('B35'), /Ghana Central/);
+});
