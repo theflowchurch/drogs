@@ -3391,6 +3391,8 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
     const t = (p) => (p.confirmedAt ? Date.parse(p.confirmedAt) : null);
     return chosen.sort((a, b) => (t(a) == null) - (t(b) == null) || (order === "first" ? t(a) - t(b) : t(b) - t(a)) || byRank(a, b));
   }, [scope, role, order, byConfirmed]);
+  // The Pastors view lists the bishops too; the good-standing boxes count pastors only.
+  const shown = role === "pastor" ? list.filter((p) => p.role === "pastor" || isLay(p)) : list;
   useEffect(() => setLimit(pageFor(role)), [filter, role]);
   const options = useMemo(
     () => filterOptions(all, filter.org, filter.group),
@@ -3436,13 +3438,14 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
           ["Lay Presidents", scope.filter(isLay).length],
           ["Pastors", scope.filter((p) => p.role === "pastor" || isLay(p)).length],
           ["Bishops and pastors", scope.length],
+          // Office, 10 Dec: only the people of the view shown (the Pastors view also lists bishops).
           [
-            role === "bishop" ? "Registered this year" : "Claimed by a bishop",
-            list.filter((p) => p.updated).length,
+            role === "bishop" ? "Bishops in good standing" : "Pastors in good standing",
+            shown.filter((p) => p.updated).length,
           ],
           [
-            role === "bishop" ? "Not yet registered" : "Not yet claimed",
-            list.filter((p) => !p.updated).length,
+            role === "bishop" ? "Bishops not in good standing" : "Pastors not in good standing",
+            shown.filter((p) => !p.updated).length,
           ],
         ].map(([label, n]) => (
           <div key={label}>
