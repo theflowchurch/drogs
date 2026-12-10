@@ -92,18 +92,34 @@ export function patchGroups(groups, live) {
     });
     shown.add(p.id);
   }
+  // Office, 10 Dec: the church groups follow each bishop's record. A bishop whose group
+  // changed (UD Ghana to UD Africa, say) leaves his old church group and is placed below
+  // in the new one, as a new bishop would be; councils, Emeritus and the rest stay as they are.
+  const CHURCH = new Set(['united-denominations', 'first-love-church', 'affiliated-denominations']);
+  const homeOf = new Map(groups.map(g => {
+    const c = {};
+    for (const e of [...(g.people || []), ...(g.all || []), ...(g.parts || []).flatMap(x => x.people)]) { const k = live.baseById.get(e.rosterId)?.group; if (k) c[k] = (c[k] || 0) + 1; }
+    return [g.slug, Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || ''];
+  }));
+  const moved = new Set();
+  for (const g of out.filter(g => CHURCH.has(g.section) && homeOf.get(g.slug))) {
+    const leaves = e => { const p = live.byId.get(e.rosterId), b = live.baseById.get(e.rosterId); return Boolean(p && b && p.group && b.group === homeOf.get(g.slug) && p.group !== homeOf.get(g.slug)); };
+    for (const list of [g.people, g.all, ...(g.parts || []).map(x => x.people)].filter(Boolean)) for (let i = list.length - 1; i >= 0; i--) if (leaves(list[i])) { moved.add(list[i].rosterId); list.splice(i, 1); }
+    if (g.parts) g.parts = g.parts.filter(x => x.people.length);
+  }
   const churchOf = id => (live.byId.get(id) || live.baseById.get(id) || {}).denomination;
   const orgOf = id => (live.byId.get(id) || live.baseById.get(id) || {}).organization;
   // New sign-ups are placed exactly as the listed bishops are (office, 22 Nov); one who chose
   // their own groups at sign-up stands only there (below), with no box of their own here.
   const chose = new Set(Object.entries(live.orderChoices || {}).filter(([, g]) => g?.length).map(([id]) => id));
-  for (const p of live.people.filter(p => p.role === 'bishop' && !p.lay && p.title !== 'Lay President' && !shown.has(p.id) && !chose.has(p.id))) {
+  for (const p of live.people.filter(p => p.role === 'bishop' && !p.lay && p.title !== 'Lay President' && (!shown.has(p.id) || moved.has(p.id)) && !chose.has(p.id))) {
     const card = cardOf(p);
     const sameChurch = list => list.some(e => e.rosterId && churchOf(e.rosterId) === p.denomination && orgOf(e.rosterId) === p.organization);
     let placed = false;
     const home = p.organization === 'First Love' ? 'first-love-church' : p.organization === 'United Denominations' ? 'united-denominations' : '';
     for (const g of [...out.filter(g => g.section === home), ...out.filter(g => g.section !== home)]) {
       if (placed || ['councils', 'para-church'].includes(g.section)) continue;
+      if (moved.has(p.id) && homeOf.get(g.slug) && homeOf.get(g.slug) !== p.group) continue; // only a group of his new church
       if (g.large && g.parts && (g.parts.some(x => sameChurch(x.people)))) { putInGroup(g, card); placed = true; continue; } // by country (UD Africa)
       const part = (g.parts || []).find(x => sameChurch(x.people));
       if (part) { part.people.push(card); if (g.all) g.all.push(card); placed = true; }
