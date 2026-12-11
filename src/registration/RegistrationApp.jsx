@@ -77,7 +77,7 @@ import {
   referenceMatches,
   directoryPeople,
   deadlineHidden,
-  goodStandingIds,
+  deadlineGoodIds,
   deadlineOf,
   officeRemoved,
   todoFor,
@@ -3438,7 +3438,7 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
   const shown = role === "pastor" ? list.filter((p) => p.role === "pastor" || isLay(p)) : list;
   // Office, 12 Dec: "in good standing" is as the public pages and the deadlines have it
   // (confirmed and paid), so every count in Admin agrees. Past years keep their own.
-  const okIds = useMemo(() => goodStandingIds(state, rosterFrom(state, people)), [state]);
+  const okIds = useMemo(() => deadlineGoodIds(state, rosterFrom(state, people)), [state]);
   const standing = (p) => mode === "past" ? p.updated : okIds.has(p.id.startsWith("new:") ? `u:${p.id.slice(4)}` : p.id);
   useEffect(() => setLimit(pageFor(role)), [filter, role]);
   const options = useMemo(

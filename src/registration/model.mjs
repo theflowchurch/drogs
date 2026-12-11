@@ -771,19 +771,31 @@ export function deadlineMembers(state, people, target) {
   return new Set(all.filter((p) => target.kind === "denomination" ? key(p.denomination) === name : key(p.group) === name || (p.orderGroups || []).some((g) => key(g) === name)).map((p) => p.id));
 }
 // Office, 12 Dec: how many in a group stay and how many come off, as Admin counts them.
-export function deadlineCounts(state, people, target) {
+// Office, 12 Dec: who counts as in good standing for a deadline: confirmed and paid. Someone whose
+// change is waiting its 30 minutes, or whose bishop has no account yet, is not taken off.
+const sid = (id) => id.startsWith('new:') ? `u:${id.slice(4)}` : id;
+export function deadlineGoodIds(state, people) {
   const ok = goodStandingIds(state, people);
-  const good = (id) => ok.has(id.startsWith('new:') ? `u:${id.slice(4)}` : id);
+  for (const p of directoryPeople(state, people)) if (p.registration && inGoodStanding(p.registration) && !p.registration.hidden) ok.add(sid(p.id));
+  return ok;
+}
+const notYet = (r) => !r ? 'not registered' : r.status === 'draft' ? 'started, not finished'
+  : r.blocked || r.blockHold ? 'held for a check' : r.status !== 'confirmed' ? (r.data?.role === 'pastor' ? 'waiting for their bishop' : 'waiting for approval')
+  : !paymentConfirmed(r) ? 'payment not confirmed' : 'not in good standing';
+export function deadlineCounts(state, people, target) {
+  const ok = deadlineGoodIds(state, people);
+  const byId = new Map(withOrderGroups(directoryPeople(state, people), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state)).map((p) => [p.id, p]));
   const m = [...deadlineMembers(state, people, target)];
-  const kept = m.filter(good).length;
-  return { kept, removed: m.length - kept };
+  const off = m.filter((id) => !ok.has(sid(id))).map((id) => byId.get(id)).filter(Boolean)
+    .map((p) => ({ id: p.id, name: p.name, role: p.role, why: notYet(p.registration) }));
+  return { kept: m.length - off.length, removed: off.length, off };
 }
 // Who the deadline takes off the public pages: everyone on our lists not in good standing
 // (only those in the groups or denominations whose deadline has been applied).
 export function deadlineHidden(state, people) {
   const d = deadlineOf(state);
   if (!people || (!d.applied && !d.keep && !d.groups.length)) return [];
-  const ok = goodStandingIds(state, people);
+  const ok = deadlineGoodIds(state, people);
   const ids = [...people, ...(state.extraReferences || [])].map((p) => p.id).filter((id) => id && !ok.has(id));
   if (d.applied) return ids;
   if (d.keep) {

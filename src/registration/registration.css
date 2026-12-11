@@ -4516,3 +4516,5 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-ask-status{font-size:.9em;color:#555}
 .reg-ask-status.approved{color:#24703a}
 .reg-ask-status.declined,.reg-ask-status.outdated{color:#8a2b2b}
+
+.reg-deadline-who{margin:0 0 14px}.reg-deadline-who summary{cursor:pointer;font-weight:600}.reg-deadline-who ul{max-height:320px;overflow:auto;margin:8px 0 0;padding-left:20px}.reg-deadline-who li{margin:2px 0}.reg-deadline-who small{color:var(--muted,#6b7280)}

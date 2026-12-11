@@ -129,6 +129,10 @@ function GroupDeadlines({ state, perform }) {
       ? <p className="reg-small">The deadline for <b>{target.name}</b> is already applied.</p>
       : <>
         <p className="reg-deadline-counts"><span><b>{n.kept.toLocaleString()}</b> in good standing stay on the pages</span><span><b>{n.removed.toLocaleString()}</b> would be taken off</span></p>
+        {n.off.length > 0 && <details className="reg-deadline-who">
+          <summary>See who would be taken off ({n.off.length.toLocaleString()})</summary>
+          <ul>{[...n.off].sort((a, b) => (a.role === 'bishop' ? 0 : 1) - (b.role === 'bishop' ? 0 : 1) || a.name.localeCompare(b.name)).map((p) => <li key={p.id}><b>{p.name}</b> <small>{p.role === 'bishop' ? 'Bishop' : 'Pastor'} · {p.why}</small></li>)}</ul>
+        </details>}
         <label className="reg-field"><span>Deadline date</span>
           <input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} />
         </label>

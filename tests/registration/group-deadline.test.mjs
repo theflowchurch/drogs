@@ -74,3 +74,15 @@ test('a group deadline with a date applies by itself at the end of that day', ()
   s = applyAction(s, office, 'cancelGroupDeadlineDate', { kind: 'denomination', name: 'Anagkazo Assemblies' }, undefined, people);
   assert.equal(s.deadline.scheduled.length, 0);
 });
+
+test('a deadline never takes off someone confirmed and paid, even while their change waits its 30 minutes', async () => {
+  const { deadlineCounts } = await import('../../src/registration/model.mjs');
+  let s = { ...emptyState(), year: 2027 };
+  s.profiles = [{ id: 'u-B136', role: 'bishop', referenceId: 'B136', bishopApproved: true }];
+  s.registrations = [{ id: 'r1', userId: 'u-B136', year: 2027, status: 'confirmed', payment: 'verified', publicAt: new Date(Date.now() + 20 * 60000).toISOString(), shownData: null, data: { role: 'bishop', referenceId: 'B136', name: 'Morrison Addo' } }];
+  s = applyAction(s, office, 'applyGroupDeadline', { kind: 'group', name: 'UD Ghana Central' }, undefined, people);
+  assert.ok(!deadlineHidden(s, people).includes('B136'));
+  const c = deadlineCounts(s, people, { kind: 'group', name: 'UD Ghana Central' });
+  assert.ok(!c.off.some((p) => p.id === 'B136'));
+  assert.ok(c.off.find((p) => p.id === 'B4')?.why === 'not registered');
+});
