@@ -1109,7 +1109,7 @@ test("26 Nov: pastors already waiting keep whichever comes first, their old two-
   const { claimDeadline, claimDeadlines, syncRoll } = await import("../../src/registration/model.mjs");
   const day = 86400000, now = Date.now();
   const mk = (userId, daysAgo) => ({ userId, year: 2027, status: "unclaimed", submittedAt: new Date(now - daysAgo * day).toISOString(), claimWaitFrom: new Date(now - daysAgo * day).toISOString(), data: { role: "pastor" } });
-  const s = { ...emptyState(), year: 2027, officeFixes: ["claim-deadline-fresh-start-2026-11-19"], registrations: [mk("a", 10), mk("b", 2)] };
+  const s = { ...emptyState(), year: 2027, officeFixes: ["claim-deadline-fresh-start-2026-11-19", "eighth-to-ninth-2026-12-07"], registrations: [mk("a", 10), mk("b", 2)] };
   const next = syncRoll(s, [], "one-week-test");
   const left = (id) => (Date.parse(claimDeadline(next.registrations.find(r => r.userId === id))) - now) / day;
   assert.ok(Math.abs(left("a") - 4) < 0.01, "10 days in: their old deadline (4 days left) stands");
