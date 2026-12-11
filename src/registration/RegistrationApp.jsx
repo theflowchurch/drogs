@@ -76,6 +76,8 @@ import {
   referenceIndex,
   referenceMatches,
   directoryPeople,
+  deadlineHidden,
+  officeRemoved,
   todoFor,
   inGoodStanding,
   claimDeadline,
@@ -791,11 +793,11 @@ export default function RegistrationApp({
   );
   // Office navigation: seven tabs. People, Review and Settings hold a switch for their pages.
   const SUBS = {
-    Directory: ["Directory", "Existing records", "Pastor lists"],
+    Directory: ["Directory", "Existing records", "Past years", "Pastor lists"],
     Review: ["Approvals", "Unclaimed", "Payments", "Conflicts"],
     Settings: [...(api.settingsAvailable ? ["Settings"] : []), ...(api.apiKeysAvailable ? ["Accounts", "API keys"] : [])],
   };
-  const SUB_LABEL = { Directory: "Roll of Good Standing", "Existing records": "Existing Records", "Pastor lists": "Pastor Lists", "API keys": "API Keys" };
+  const SUB_LABEL = { Directory: "Roll of Good Standing", "Existing records": "Existing Records", "Past years": "Past Years", "Pastor lists": "Pastor Lists", "API keys": "API Keys" };
   const [sub, setSub] = useState({}); // which page is open inside People, Review and Settings
   const nav = office
     ? ["Dashboard", "To do", "Directory", "Photo tasks", "Review", "Data", "Communication", ...(api.emailLogAvailable ? ["Emails"] : []), ...(api.viewLogAvailable ? ["Who looked"] : []), "Denominations", "Bishops & Pastors pages", ...(SUBS.Settings.length ? ["Settings"] : [])]
@@ -1145,6 +1147,8 @@ export default function RegistrationApp({
                       <h1>
                         {view === "Directory"
                           ? directoryHeading(directoryRole)
+                          : view === "Past years"
+                            ? "Past Years"
                           : view === "Existing records"
                             ? `Existing ${directoryRole === "bishop" ? "Bishops" : directoryRole === "lay" ? "Lay Presidents" : "Pastors"} Records`
                             : view === "Unclaimed"
@@ -1157,6 +1161,8 @@ export default function RegistrationApp({
                             Directory: "Everyone who has completed their registration for this year appears here",
                             "Existing records":
                               "These are the bishops and pastors already in our records before this year’s registration. Green means confirmed. Red means not yet registered or confirmed.",
+                            "Past years":
+                              "Those who were in good standing in an earlier year. People a deadline took off the pages are found here.",
                             Unclaimed:
                               "Pastors who have registered but are waiting for a bishop to confirm that they belong to their ministry.",
                             Approvals:
@@ -1231,6 +1237,7 @@ export default function RegistrationApp({
                       </ChurchContext.Provider>
                     </OrganizationSiteContext.Provider>
                   )}
+                  {view === "Past years" && <PastYears state={state} role={directoryRole} setRole={setDirectoryRole} perform={perform} actor={actor} />}
                   {view === "Existing records" && (
                     <Directory
                       state={state}
@@ -3353,6 +3360,21 @@ const directoryHeading = (role) =>
 // Members open each roll from the sidebar; the tab name doubles as the heading.
 const ROLL_TABS = ["Bishops in Good Standing", "Pastors in Good Standing"];
 const rollTabRole = (tab) => (tab === ROLL_TABS[0] ? "bishop" : tab === ROLL_TABS[1] ? "pastor" : null);
+// Office, 11 Dec: the years before this one. The first year on this site (2027) began from
+// our original list, everyone on the pages then, who were in good standing for 2026.
+const FIRST_SITE_YEAR = 2027;
+function PastYears({ state, role, setRole, perform, actor }) {
+  const years = [];
+  for (let y = state.year - 1; y >= FIRST_SITE_YEAR - 1; y--) years.push(y);
+  const [year, setYear] = useState(years[0]);
+  if (!years.length) return <Empty title="No past years yet">Each year's records appear here once the next year begins.</Empty>;
+  return <>
+    <label className="reg-sort">Year{" "}
+      <select value={year} onChange={(e) => setYear(Number(e.target.value))}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+    </label>
+    <Directory key={year} state={state} year={year} role={role} setRole={setRole} perform={perform} actor={actor} mode="past" />
+  </>;
+}
 function Directory({ state, year, role, setRole, perform, actor, mode = "original" }) {
   const [filter, setFilter] = useState({
       q: "",
@@ -3366,7 +3388,20 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
     [order, setOrder] = useState("name"); // office, 3 Dec: pastors by when they were confirmed
   const all = useMemo(() => {
     const catalog = catalogOf(state);
-    const everyone = withOrderGroups(directoryPeople(state, rosterFrom(state, people), year).map((p) => ({ ...p, denominationListed: denominationListed(catalog, p) })), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
+    const refs = rosterFrom(state, people);
+    if (mode === "past") {
+      // The original list was everyone on the pages: all in good standing for the year before the site.
+      const original = new Set(refs.map((p) => p.id)), removed = officeRemoved(state);
+      const before = year < FIRST_SITE_YEAR;
+      const list = directoryPeople(state, refs, year)
+        .filter((p) => before ? original.has(p.id) && !removed.has(p.id) : inGoodStanding(p.registration) && !p.registration.hidden)
+        .map((p) => ({ ...p, updated: true, denominationListed: denominationListed(catalog, p) }));
+      return withOrderGroups(list, state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
+    }
+    // Office, 11 Dec: anyone a deadline took off the pages leaves the existing records too;
+    // they are in the past years' records.
+    const gone = mode === "original" ? new Set(deadlineHidden(state, refs)) : new Set();
+    const everyone = withOrderGroups(directoryPeople(state, refs, year).filter((p) => !gone.has(p.id)).map((p) => ({ ...p, denominationListed: denominationListed(catalog, p) })), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
     // The registered view is what the public roll counts (office, 1 Dec): people in good
     // standing (confirmed and the payment confirmed, not held), not only confirmed.
     return mode === "registered"
@@ -3418,7 +3453,7 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
   const [adding, setAdding] = useState(false);
   return (
     <>
-      {perform && (
+      {perform && mode !== "past" && (
         <div className="reg-office-bar">
           <button className="reg-secondary" onClick={() => setAdding(true)}>
             {mode === "registered" ? "+ Add a person to the roll" : "+ Add a record"}
@@ -3438,14 +3473,14 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
           ["Bishops and pastors", scope.length],
           // Office, 10 Dec: only the people of the view shown (the Pastors view also lists bishops).
           [
-            role === "bishop" ? "Bishops in good standing" : "Pastors in good standing",
+            (role === "bishop" ? "Bishops in good standing" : "Pastors in good standing") + (mode === "past" ? ` in ${year}` : ""),
             shown.filter((p) => p.updated).length,
           ],
           [
             role === "bishop" ? "Bishops not in good standing" : "Pastors not in good standing",
             shown.filter((p) => !p.updated).length,
           ],
-        ].map(([label, n]) => (
+        ].filter(([label]) => mode !== "past" || !label.includes("not in good")).map(([label, n]) => (
           <div key={label}>
             <span>{label}</span>
             <strong>{n.toLocaleString()}</strong>
