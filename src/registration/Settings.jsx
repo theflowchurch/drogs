@@ -114,7 +114,7 @@ function GroupDeadlines({ state, perform }) {
     <p>Use this when a group (or a denomination) has had its time to register. Everyone in it who is <b>not</b> in good standing comes off every public page. Nobody in any other group is touched, and registration stays open: anyone who registers later comes back on once they are in good standing. Their records stay here.</p>
     {applied.length > 0 && <ul className="reg-group-deadlines">{applied.map((g) => { const c = count(g); return <li key={`${g.kind}:${g.name}`}>
       <span><b>{g.name}</b>{g.kind === 'denomination' ? ' (denomination)' : ''} · applied {g.at ? new Date(g.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''} · {c.kept.toLocaleString()} shown, {c.removed.toLocaleString()} taken off</span>
-      <button type="button" className="reg-secondary" onClick={() => perform('liftGroupDeadline', { kind: g.kind, name: g.name }, `The deadline for ${g.name} is lifted.`)}>Lift</button>
+      <button type="button" className="reg-secondary" onClick={() => perform('liftGroupDeadline', { kind: g.kind, name: g.name }, `Everyone in ${g.name} is back on the public pages.`)}>Put back</button>
     </li>; })}</ul>}
     {scheduled.length > 0 && <ul className="reg-group-deadlines">{scheduled.map((g) => <li key={`s:${g.kind}:${g.name}`}>
       <span><b>{g.name}</b>{g.kind === 'denomination' ? ' (denomination)' : ''} · deadline <b>{dayName(g.date)}</b>. It applies by itself at the end of that day (midnight GMT).</span>

@@ -1746,7 +1746,7 @@ const ACTION_LABELS = {
                   setSignup: "Sign-up paused or reopened",
                   applyDeadline: "Registration deadline applied",
                   applyGroupDeadline: "Deadline applied for a group",
-                  liftGroupDeadline: "Group deadline lifted",
+                  liftGroupDeadline: "Group put back",
                   scheduleGroupDeadline: "Group deadline date set",
                   cancelGroupDeadlineDate: "Group deadline date removed",
                   liftDeadline: "Registration deadline lifted",
