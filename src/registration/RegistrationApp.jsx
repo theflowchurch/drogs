@@ -1526,13 +1526,9 @@ function AccountForm(props) {
   const mode = props.mode || (props.office ? "office" : props.signup ? "signup" : "signin");
   return !props.office && (api.passwordAuth() || demo) ? <PasswordForm key={mode} signup={mode === "signup"} onSwitch={props.onSwitch} run={props.run} busy={props.busy} onActor={props.onActor} /> : <CodeForm {...props} />;
 }
-// Office, 19 Nov: the date registration closes, set in Admin › Settings, shown on
-// the registration pages until the deadline is applied.
+// Office, 11 Dec: the sign-up pages no longer show a closing date.
 function ClosingNotice() {
-  const [date, setDate] = useState("");
-  useEffect(() => { let live = true; api.publicSignupStatus().then((d) => { if (live && d?.deadline?.date && !d.deadline.applied) setDate(d.deadline.date); }).catch(() => {}); return () => { live = false; }; }, []);
-  if (!date) return null;
-  return <p className="reg-closes" role="note">Registration closes on <b>{longDate(date)}</b>.</p>;
+  return null;
 }
 // The office door (and a site with no password server) still uses the emailed code.
 function CodeForm({ office, signup = false, mode = office ? "office" : signup ? "signup" : "signin", run, busy, onActor }) {
@@ -1741,6 +1737,8 @@ const ACTION_LABELS = {
                   setFees: "Fees changed",
                   setSignup: "Sign-up paused or reopened",
                   applyDeadline: "Registration deadline applied",
+                  applyGroupDeadline: "Deadline applied for a group",
+                  liftGroupDeadline: "Group deadline lifted",
                   liftDeadline: "Registration deadline lifted",
                   setDeadlineDate: "Registration deadline date set",
                   broadcast: "Email sent to members",
@@ -1809,7 +1807,7 @@ function detailWords(detail, state) {
 function MyActivity({ state, actor }) {
   const mine = (state.audit || [])
     .filter((a) => a.actor === actor.id || a.target === actor.id)
-    .filter((a) => !["save", "choosePhoto", "apiKeyCreated", "apiKeyRevoked", "setCatalog", "setFees", "setSignup", "applyDeadline", "liftDeadline", "setDeadlineDate", "broadcast", "openYear", "editReference", "hideReference", "deleteReference", "addReference"].includes(a.action))
+    .filter((a) => !["save", "choosePhoto", "apiKeyCreated", "apiKeyRevoked", "setCatalog", "setFees", "setSignup", "applyDeadline", "liftDeadline", "applyGroupDeadline", "liftGroupDeadline", "setDeadlineDate", "broadcast", "openYear", "editReference", "hideReference", "deleteReference", "addReference"].includes(a.action))
     .slice()
     .reverse()
     .slice(0, 50);

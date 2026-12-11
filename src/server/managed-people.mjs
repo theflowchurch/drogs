@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
-import { applyAction, directoryPeople, overlayReferences, normalName, parseDob, catalogOf, REFERENCE_FIELDS, paymentConfirmed, goodStandingIds, deadlineOf } from '../registration/model.mjs';
+import { applyAction, directoryPeople, overlayReferences, normalName, parseDob, catalogOf, REFERENCE_FIELDS, paymentConfirmed, goodStandingIds, deadlineOf, deadlineHidden } from '../registration/model.mjs';
 import { nonPastoralRank, submittedSheetBanner, submittedBirthKeys } from '../../scripts/lib/submitted-sheet-authority.mjs';
 import { HttpError } from './auth.mjs';
 
@@ -20,12 +20,14 @@ export function standingOf(state, references) {
   // Worked out once per state (a request reads many people); worked out again if the
   // state was changed in place since.
   const applied = deadlineOf(state).applied;
-  const key = `${applied}|${(state.audit || []).length}|${(state.registrations || []).length}|${(state.profiles || []).length}`;
+  const key = `${applied}|${JSON.stringify(deadlineOf(state).groups)}|${(state.audit || []).length}|${(state.registrations || []).length}|${(state.profiles || []).length}`;
   let s = standingCache.get(state);
   if (!s || s.key !== key) {
     const ok = goodStandingIds(state, references);
     const has = (p) => ok.has(p.id.startsWith('new:') ? `u:${p.id.slice(4)}` : p.id);
-    s = { key, applied, has, seal: (p) => !applied && has(p) };
+    // Office, 11 Dec: a group's or denomination's own deadline takes its people off too.
+    const hidden = new Set(deadlineHidden(state, references));
+    s = { key, applied, has, hidden, seal: (p) => !applied && has(p) };
     standingCache.set(state, s);
   }
   return s;
@@ -42,7 +44,8 @@ export const listedAndNewPeople = (state, references) => {
   const standing = standingOf(state, references);
   return directoryPeople({ ...state, hidden: [] }, references)
     .filter((p) => !p.id.startsWith('new:') || paymentConfirmed(p.registration))
-    .filter((p) => !standing.applied || standing.has(p));
+    .filter((p) => !standing.applied || standing.has(p))
+    .filter((p) => !standing.hidden.has(p.id));
 };
 export const personRevision = person => createHash('sha256').update(JSON.stringify(person)).digest('hex');
 const domainAction = (...args) => { try { return applyAction(...args); } catch (error) { throw error instanceof HttpError ? error : new HttpError(400, error.message); } };

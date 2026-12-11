@@ -1,4 +1,5 @@
-import { cleanOrderGroups } from './order-choices.mjs';
+import { cleanOrderGroups, withOrderGroups } from './order-choices.mjs';
+import { ORGANISATIONS as ORDER_STRUCTURE } from './ministry-organisations.mjs';
 import { checkReceipt, keptRates } from './receipt-auto.mjs';
 import { DENOMINATIONS } from "./denominations.mjs";
 import { GROUPS } from "./groups.mjs";
@@ -739,12 +740,27 @@ export function withStanding(references, roll) {
 }
 // Office, 19 Nov: everyone in good standing for the year (record ids and account ids).
 export const goodStandingIds = (state, people) => new Set(publicRoll(state, people).flatMap((r) => [r.id, r.referenceId]).filter(Boolean));
-export const deadlineOf = (state) => ({ applied: Boolean(state?.deadline?.applied), at: String(state?.deadline?.at || ""), by: String(state?.deadline?.by || ""), date: String(state?.deadline?.date || "") });
-// Who the deadline takes off the public pages: everyone on our lists not in good standing.
+export const deadlineOf = (state) => ({ applied: Boolean(state?.deadline?.applied), at: String(state?.deadline?.at || ""), by: String(state?.deadline?.by || ""), date: String(state?.deadline?.date || ""),
+  // Office, 11 Dec: a deadline for one group (UD Ghana Central) or one denomination at a time.
+  groups: (Array.isArray(state?.deadline?.groups) ? state.deadline.groups : []).filter((g) => g && ["group", "denomination"].includes(g.kind) && g.name) });
+// Who is in a group (as Admin's group filter has it: a bishop by his Order groups, a pastor
+// by his bishop's) or in a denomination.
+export function deadlineMembers(state, people, target) {
+  const all = withOrderGroups(overlayReferences(people, state), state.pageStructure || ORDER_STRUCTURE, orderChoicesOf(state));
+  const key = (v) => normalName(v).replace(/^the /, "");
+  const name = key(target.name);
+  return new Set(all.filter((p) => target.kind === "denomination" ? key(p.denomination) === name : key(p.group) === name || (p.orderGroups || []).some((g) => key(g) === name)).map((p) => p.id));
+}
+// Who the deadline takes off the public pages: everyone on our lists not in good standing
+// (only those in the groups or denominations whose deadline has been applied).
 export function deadlineHidden(state, people) {
-  if (!deadlineOf(state).applied || !people) return [];
+  const d = deadlineOf(state);
+  if (!people || (!d.applied && !d.groups.length)) return [];
   const ok = goodStandingIds(state, people);
-  return [...people, ...(state.extraReferences || [])].map((p) => p.id).filter((id) => id && !ok.has(id));
+  const ids = [...people, ...(state.extraReferences || [])].map((p) => p.id).filter((id) => id && !ok.has(id));
+  if (d.applied) return ids;
+  const inside = new Set(d.groups.flatMap((g) => [...deadlineMembers(state, people, g)]));
+  return ids.filter((id) => inside.has(id));
 }
 // Office, 29 Nov: people the office deleted or hid are for the office alone. Public
 // data carries only their id (so a page built earlier still drops them), never
@@ -2487,6 +2503,18 @@ export function applyAction(
     state.deadline = { ...deadlineOf(state), applied: true, at: new Date().toISOString(), by: actor.email || "" };
     state.signup = { ...current, closed: true, notice: current.notice || "Registration is closed for this year." };
     detail = { kept: Number(payload.kept) || 0, removed: Number(payload.removed) || 0 };
+  } else if (action === "applyGroupDeadline" || action === "liftGroupDeadline") {
+    // Office, 11 Dec: the deadline for one group or one denomination. Registration stays open;
+    // anyone there who is not in good standing comes off the public pages, and comes back
+    // once in good standing. Nobody elsewhere is touched.
+    office();
+    const kind = payload.kind === "denomination" ? "denomination" : "group";
+    const name = String(payload.name || "").trim();
+    if (!name) throw Error("Choose a group or denomination.");
+    const d = deadlineOf(state);
+    const others = d.groups.filter((g) => !(g.kind === kind && normalName(g.name) === normalName(name)));
+    state.deadline = { ...d, groups: action === "applyGroupDeadline" ? [...others, { kind, name, at: now, by: actor.email || "" }] : others };
+    detail = { kind, name, kept: Number(payload.kept) || 0, removed: Number(payload.removed) || 0 };
   } else if (action === "setBlocked") {
     office();
     const list = (Array.isArray(payload.blocked) ? payload.blocked : []).map((b) => ({

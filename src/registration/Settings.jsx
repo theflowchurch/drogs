@@ -3,8 +3,11 @@ import { useEffect, useState } from 'react';
 import * as api from './client';
 // Office-managed integration settings. Saved values are never shown back; the
 // office sees only whether each one is set.
-import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences } from './model.mjs';
+import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences, deadlineOf, deadlineMembers } from './model.mjs';
+import { orderGroupOptions } from './order-choices.mjs';
+import { ORGANISATIONS as ORDER_STRUCTURE } from './ministry-organisations.mjs';
 import { rosterFrom } from './live-roster.mjs';
+import fallbackPeople from './public-people.json';
 import { DENOMINATION_SITES, churchHref } from './denomination-sites.mjs';
 // Organizations, their denominations and the fees: editable lists saved as one action each.
 // Pause or reopen sign-up. Paused: new people cannot request a code or submit;
@@ -88,25 +91,62 @@ function TestAccounts({ state, perform }) {
     <p className="reg-small">Add the email address before signing up with it. An account that already registered keeps the settings it had when it registered.</p>
   </Category>;
 }
+// Office, 11 Dec: groups register one at a time (UD Ghana Central first), so each group or
+// denomination can have its own deadline. Registration stays open; anyone there not in good
+// standing comes off the public pages, and comes back once they are in good standing.
+function GroupDeadlines({ state, perform }) {
+  const applied = deadlineOf(state).groups;
+  const [pick, setPick] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const churchSections = new Set(['United Denominations of Lighthouse Group of Churches', 'First Love Movement', 'Affiliated Denominations']);
+  const groups = orderGroupOptions(state.pageStructure || ORDER_STRUCTURE).filter((s) => churchSections.has(s.name)).flatMap((s) => s.options.map((o) => o.name));
+  const denominations = [...new Set(Object.values(catalogOf(state).denominations || {}).flat())].sort((a, b) => a.localeCompare(b));
+  const target = pick ? { kind: pick.startsWith('d:') ? 'denomination' : 'group', name: pick.slice(2) } : null;
+  const roll = (state.roll || []).filter((r) => r.referenceId || r.id);
+  const ok = new Set(roll.flatMap((r) => [r.referenceId, r.id]).filter(Boolean));
+  const people = rosterFrom(state, fallbackPeople);
+  const count = (t) => { const m = [...deadlineMembers(state, people, t)]; const kept = m.filter((id) => ok.has(id)).length; return { kept, removed: m.length - kept }; };
+  const n = target ? count(target) : null;
+  const done = (t) => applied.some((g) => g.kind === t.kind && g.name.toLowerCase() === t.name.toLowerCase());
+  return <Category title="Deadline for one group or denomination" summary={applied.length ? `Applied: ${applied.map((g) => g.name).join(', ')}` : 'None applied'}>
+    <p>Use this when a group (or a denomination) has had its time to register. Everyone in it who is <b>not</b> in good standing comes off every public page. Nobody in any other group is touched, and registration stays open: anyone who registers later comes back on once they are in good standing. Their records stay here.</p>
+    {applied.length > 0 && <ul className="reg-group-deadlines">{applied.map((g) => { const c = count(g); return <li key={`${g.kind}:${g.name}`}>
+      <span><b>{g.name}</b>{g.kind === 'denomination' ? ' (denomination)' : ''} · applied {g.at ? new Date(g.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''} · {c.kept.toLocaleString()} shown, {c.removed.toLocaleString()} taken off</span>
+      <button type="button" className="reg-secondary" onClick={() => perform('liftGroupDeadline', { kind: g.kind, name: g.name }, `The deadline for ${g.name} is lifted.`)}>Lift</button>
+    </li>; })}</ul>}
+    <label className="reg-field"><span>Group or denomination</span>
+      <select value={pick} onChange={(e) => { setPick(e.target.value); setConfirming(false); }}>
+        <option value="">Choose…</option>
+        <optgroup label="Groups">{groups.map((g) => <option key={g} value={`g:${g}`}>{g}</option>)}</optgroup>
+        <optgroup label="Denominations">{denominations.map((d) => <option key={d} value={`d:${d}`}>{d}</option>)}</optgroup>
+      </select>
+    </label>
+    {target && (done(target)
+      ? <p className="reg-small">The deadline for <b>{target.name}</b> is already applied.</p>
+      : <>
+        <p className="reg-deadline-counts"><span><b>{n.kept.toLocaleString()}</b> in good standing stay on the pages</span><span><b>{n.removed.toLocaleString()}</b> would be taken off</span></p>
+        {!confirming
+          ? <div className="reg-form-actions"><button type="button" className="reg-primary" onClick={() => setConfirming(true)}>Apply the deadline for {target.name}…</button></div>
+          : <div className="reg-deadline-confirm" role="alert">
+              <p><b>Are you sure?</b> <b>{n.removed.toLocaleString()}</b> {n.removed === 1 ? 'person' : 'people'} in {target.name} will be taken off every public page now.</p>
+              <div className="reg-form-actions">
+                <button type="button" className="reg-secondary" onClick={() => setConfirming(false)}>Cancel</button>
+                <button type="button" className="reg-danger" onClick={() => { setConfirming(false); perform('applyGroupDeadline', { ...target, ...n }, `The deadline for ${target.name} is applied.`); setPick(''); }}>Yes, apply it</button>
+              </div>
+            </div>}
+      </>)}
+  </Category>;
+}
 function DeadlineControl({ state, perform }) {
   const applied = Boolean(state?.deadline?.applied);
   const [confirming, setConfirming] = useState(false);
-  const saved = state?.deadline?.date || '';
-  const [date, setDate] = useState(saved);
-  useEffect(() => setDate(saved), [saved]);
-  const shown = saved ? new Date(`${saved}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   const roll = (state.roll || []).filter((r) => r.referenceId || r.id);
-  const listed = overlayReferences(rosterFrom(state, []), state);
+  const listed = overlayReferences(rosterFrom(state, fallbackPeople), state);
   const ok = new Set(roll.flatMap((r) => [r.referenceId, r.id]).filter(Boolean));
   const kept = listed.filter((p) => ok.has(p.id)).length + roll.filter((r) => !r.referenceId).length;
   const removed = listed.filter((p) => !ok.has(p.id)).length;
   const when = applied && state.deadline.at ? new Date(state.deadline.at).toLocaleString() : '';
-  return <Category title="Registration deadline" summary={applied ? `Applied${when ? ` on ${when}` : ''}: only those in good standing are shown` : `${shown ? `Closes ${shown}` : 'No date set'} · not applied yet`}>
-    <div className="reg-deadline-date">
-      <label className="reg-field"><span>Deadline date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-      <button type="button" className="reg-secondary" disabled={date === saved} onClick={() => perform('setDeadlineDate', { date }, date ? 'Deadline date saved. The sign-up pages now show it.' : 'Deadline date removed.')}>{date ? 'Save date' : 'Remove date'}</button>
-    </div>
-    <p className="reg-small">{shown ? <>The sign-up pages say <b>Registration closes on {shown}</b>.</> : 'Set the date registration closes. It is shown on the sign-up pages.'} Nobody is taken off the pages until you press Apply the deadline.</p>
+  return <Category title="Registration deadline for everyone" summary={applied ? `Applied${when ? ` on ${when}` : ''}: only those in good standing are shown` : 'Not applied'}>
     {applied ? <>
       <p>The deadline is <b>applied</b>{when ? <> (since {when})</> : null}. Registration is closed and the public pages show only the bishops and pastors in good standing for {state.year}. Everyone else is still here in the office records.</p>
       <div className="reg-form-actions">
@@ -301,6 +341,7 @@ export default function Settings({ run, state, perform, actor }) {
   return <div className="reg-settings-list">
   <input type="search" className="reg-settings-search" aria-label="Search Settings" placeholder="Search Settings" value={query} onChange={e => setQuery(e.target.value)} />
   {state && perform && visible('signup') && <SignupControl state={state} perform={perform} />}
+  {state && perform && visible('signup') && <GroupDeadlines state={state} perform={perform} />}
   {state && perform && visible('signup') && <DeadlineControl state={state} perform={perform} />}
   {state && perform && visible('signup') && <BlockedPeople state={state} perform={perform} />}
   {state && perform && visible('signup') && <TestAccounts state={state} perform={perform} />}
