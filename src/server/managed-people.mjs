@@ -20,7 +20,7 @@ export function standingOf(state, references) {
   // Worked out once per state (a request reads many people); worked out again if the
   // state was changed in place since.
   const applied = deadlineOf(state).applied;
-  const key = `${applied}|${JSON.stringify(deadlineOf(state).groups)}|${(state.audit || []).length}|${(state.registrations || []).length}|${(state.profiles || []).length}`;
+  const key = `${applied}|${JSON.stringify(deadlineOf(state).groups)}|${deadlineOf(state).keep}|${(state.audit || []).length}|${(state.registrations || []).length}|${(state.profiles || []).length}`;
   let s = standingCache.get(state);
   if (!s || s.key !== key) {
     const ok = goodStandingIds(state, references);

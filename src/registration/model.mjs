@@ -741,6 +741,9 @@ export function withStanding(references, roll) {
 // Office, 19 Nov: everyone in good standing for the year (record ids and account ids).
 export const goodStandingIds = (state, people) => new Set(publicRoll(state, people).flatMap((r) => [r.id, r.referenceId]).filter(Boolean));
 export const deadlineOf = (state) => ({ applied: Boolean(state?.deadline?.applied), at: String(state?.deadline?.at || ""), by: String(state?.deadline?.by || ""), date: String(state?.deadline?.date || ""),
+  // The registration year the deadline was applied for; after "Put back", only those in good
+  // standing in that year (or this year) are on the public pages (office, 11 Dec).
+  year: Number(state?.deadline?.year) || 0, keep: Number(state?.deadline?.keep) || 0,
   // Office, 11 Dec: a deadline for one group (UD Ghana Central) or one denomination at a time.
   groups: (Array.isArray(state?.deadline?.groups) ? state.deadline.groups : []).filter((g) => g && ["group", "denomination"].includes(g.kind) && g.name) });
 // Who is in a group (as Admin's group filter has it: a bishop by his Order groups, a pastor
@@ -755,10 +758,16 @@ export function deadlineMembers(state, people, target) {
 // (only those in the groups or denominations whose deadline has been applied).
 export function deadlineHidden(state, people) {
   const d = deadlineOf(state);
-  if (!people || (!d.applied && !d.groups.length)) return [];
+  if (!people || (!d.applied && !d.keep && !d.groups.length)) return [];
   const ok = goodStandingIds(state, people);
   const ids = [...people, ...(state.extraReferences || [])].map((p) => p.id).filter((id) => id && !ok.has(id));
   if (d.applied) return ids;
+  if (d.keep) {
+    // Put back: only those in good standing in the deadline's year come back. Everyone
+    // else stays in the office records, off the public pages, until they register again.
+    const kept = d.keep === state.year ? ok : new Set(publicRoll(state, people, d.keep).flatMap((r) => [r.id, r.referenceId]).filter(Boolean));
+    return ids.filter((id) => !kept.has(id));
+  }
   const inside = new Set(d.groups.flatMap((g) => [...deadlineMembers(state, people, g)]));
   return ids.filter((id) => inside.has(id));
 }
@@ -2500,7 +2509,7 @@ export function applyAction(
     // Office, 19 Nov: registration closes and the public pages show only those in good standing.
     office();
     const current = signupOf(state);
-    state.deadline = { ...deadlineOf(state), applied: true, at: new Date().toISOString(), by: actor.email || "" };
+    state.deadline = { ...deadlineOf(state), applied: true, year: state.year, keep: 0, at: new Date().toISOString(), by: actor.email || "" };
     state.signup = { ...current, closed: true, notice: current.notice || "Registration is closed for this year." };
     detail = { kept: Number(payload.kept) || 0, removed: Number(payload.removed) || 0 };
   } else if (action === "applyGroupDeadline" || action === "liftGroupDeadline") {
@@ -2559,10 +2568,11 @@ export function applyAction(
     state.deadline = { ...deadlineOf(state), date };
     detail = { date };
   } else if (action === "liftDeadline") {
-    // Everyone back on the public pages; reopening registration starts the year's ticks again.
+    // Office, 11 Dec: put back only those in good standing in the deadline's year; the others
+    // stay in the office records, off the public pages, until they register again.
     office();
-    const current = signupOf(state);
-    state.deadline = { ...deadlineOf(state), applied: false, at: "", by: "" };
+    const current = signupOf(state), d = deadlineOf(state);
+    state.deadline = { ...d, applied: false, keep: d.year || state.year, at: "", by: "" };
     if (payload.reopen) state.signup = { ...current, closed: false };
     detail = { reopen: Boolean(payload.reopen) };
   } else if (action === "setSignup") {

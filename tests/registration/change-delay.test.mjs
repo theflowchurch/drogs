@@ -90,7 +90,8 @@ test('the registration deadline shows only those in good standing, and can be li
   assert.equal(m.signupOf(s).closed, true);
   assert.deepEqual(m.publicOverlay(s, people).hidden.sort(), ['B1', 'B2']);
   s = m.applyAction(s, office, 'liftDeadline', { reopen: false }, undefined, people);
-  assert.deepEqual(m.publicOverlay(s, people).hidden, []);
+  // Office, 11 Dec: put back brings back only those in good standing (here, nobody).
+  assert.deepEqual(m.publicOverlay(s, people).hidden.sort(), ['B1', 'B2']);
   assert.equal(m.signupOf(s).closed, true);
   s = m.applyAction(s, office, 'applyDeadline', {}, undefined, people);
   s = m.applyAction(s, office, 'liftDeadline', { reopen: true }, undefined, people);

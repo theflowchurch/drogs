@@ -33,3 +33,26 @@ test('a denomination deadline takes off only that denomination', () => {
   assert.ok(hidden.length > 0);
   assert.ok(hidden.every((id) => [...people, ...(s.extraReferences || [])].find((p) => p.id === id)?.denomination === den));
 });
+
+test('put back brings back only those in good standing in the deadline year', () => {
+  const reg = (id, year) => ({ id: `r-${id}-${year}`, userId: `u-${id}`, year, status: 'confirmed', payment: 'waived', data: { role: 'bishop', referenceId: id, name: id } });
+  let s = { ...emptyState(), year: 2027 };
+  s.profiles = [{ id: 'u-B136', role: 'bishop', referenceId: 'B136', bishopApproved: true }, { id: 'u-B325', role: 'bishop', referenceId: 'B325', bishopApproved: true }];
+  s.registrations = [reg('B136', 2027), reg('B325', 2026)];
+  assert.deepEqual(deadlineHidden(s, people), [], 'before any deadline everyone is shown');
+  s = applyAction(s, office, 'applyDeadline', {}, undefined, people);
+  let hidden = new Set(deadlineHidden(s, people));
+  assert.ok(!hidden.has('B136') && hidden.has('B325') && hidden.has('B4'));
+  s = applyAction(s, office, 'liftDeadline', { reopen: true }, undefined, people);
+  hidden = new Set(deadlineHidden(s, people));
+  assert.ok(!hidden.has('B136'), 'in good standing for 2027: back');
+  assert.ok(hidden.has('B325'), 'in good standing for 2026 only: stays off');
+  assert.ok(hidden.has('B4'), 'never registered: stays off');
+  assert.equal(s.signup.closed, false);
+  // The next year: those in good standing for 2027 stay on until the next deadline.
+  s = { ...s, year: 2028 };
+  hidden = new Set(deadlineHidden(s, people));
+  assert.ok(!hidden.has('B136') && hidden.has('B325'));
+  s.registrations = [...s.registrations, reg('B325', 2028)];
+  assert.ok(!new Set(deadlineHidden(s, people)).has('B325'), 'registering again brings him back');
+});

@@ -145,18 +145,22 @@ function DeadlineControl({ state, perform }) {
   const ok = new Set(roll.flatMap((r) => [r.referenceId, r.id]).filter(Boolean));
   const kept = listed.filter((p) => ok.has(p.id)).length + roll.filter((r) => !r.referenceId).length;
   const removed = listed.filter((p) => !ok.has(p.id)).length;
+  const yr = Number(state?.deadline?.year) || state.year;
+  const kept0 = Number(state?.deadline?.keep) || 0;
   const when = applied && state.deadline.at ? new Date(state.deadline.at).toLocaleString() : '';
-  return <Category title="Registration deadline for everyone" summary={applied ? `Applied${when ? ` on ${when}` : ''}: only those in good standing are shown` : 'Not applied'}>
+  return <Category title="Registration deadline for everyone" summary={applied ? `Applied${when ? ` on ${when}` : ''}: only those in good standing are shown` : kept0 ? `Put back: those in good standing for ${kept0} are shown` : 'Not applied'}>
     {applied ? <>
       <p>The deadline is <b>applied</b>{when ? <> (since {when})</> : null}. Registration is closed and the public pages show only the bishops and pastors in good standing for {state.year}. Everyone else is still here in the office records.</p>
       <div className="reg-form-actions">
-        <button type="button" className="reg-secondary" onClick={() => perform('liftDeadline', { reopen: false }, 'Everyone is back on the public pages. Registration stays closed.')}>Put everyone back</button>
-        <button type="button" className="reg-primary" onClick={() => perform('liftDeadline', { reopen: true }, 'Registration is open again and everyone is back on the public pages.')}>Reopen registration</button>
+        <button type="button" className="reg-secondary" onClick={() => perform('liftDeadline', { reopen: false }, `Those in good standing for ${yr} are back on the public pages. Registration stays closed.`)}>Put back</button>
+        <button type="button" className="reg-primary" onClick={() => perform('liftDeadline', { reopen: true }, `Registration is open again. Those in good standing for ${yr} are on the public pages.`)}>Reopen registration</button>
       </div>
-      <p className="reg-small">Put everyone back shows everyone on the public pages again with registration still closed. Reopen registration does the same and opens registration, so people can register until the next deadline.</p>
+      <p className="reg-small">Put back brings back only those in good standing for {yr}. Everyone else stays off the public pages, with their records kept here, until they register again. Reopen registration does the same and opens registration.</p>
     </> : <>
-      <p>While the deadline is not applied, everyone is on the public pages and those in good standing for {state.year} have a green tick.</p>
-      <p>Applying the deadline <b>closes registration</b> and takes everyone <b>not</b> in good standing off every public page: the church pages, the Order pages, Councils and the registers. Their records stay here, and you can put them back at any time.</p>
+      {kept0
+        ? <p>The deadline was put back: those in good standing for {kept0}, and anyone in good standing for {state.year}, are on the public pages. Everyone else is still here in the office records and comes back when they register.</p>
+        : <p>While the deadline is not applied, everyone is on the public pages and those in good standing for {state.year} have a green tick.</p>}
+      <p>Applying the deadline <b>closes registration</b> and takes everyone <b>not</b> in good standing for {state.year} off every public page: the church pages, the Order pages, Councils and the registers. Their records stay here. Put back later brings back only those in good standing.</p>
       <p className="reg-deadline-counts"><span><b>{kept.toLocaleString()}</b> in good standing stay on the pages</span>{listed.length > 0 && <span><b>{removed.toLocaleString()}</b> would be taken off</span>}</p>
       {!confirming
         ? <div className="reg-form-actions"><button type="button" className="reg-primary" onClick={() => setConfirming(true)}>Apply the deadline…</button></div>
