@@ -3394,8 +3394,9 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
       const original = new Set(refs.map((p) => p.id)), removed = officeRemoved(state);
       const before = year < FIRST_SITE_YEAR;
       const list = directoryPeople(state, refs, year)
-        .filter((p) => before ? original.has(p.id) && !removed.has(p.id) : inGoodStanding(p.registration) && !p.registration.hidden)
-        .map((p) => ({ ...p, updated: true, denominationListed: denominationListed(catalog, p) }));
+        .filter((p) => !removed.has(p.id) && (!before || original.has(p.id)))
+        // Office, 11 Dec: both those in good standing that year and those who never came into it.
+        .map((p) => ({ ...p, updated: before || (inGoodStanding(p.registration) && !p.registration.hidden), denominationListed: denominationListed(catalog, p) }));
       return withOrderGroups(list, state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
     }
     // Office, 11 Dec: anyone a deadline took off the pages leaves the existing records too;
@@ -3477,10 +3478,10 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
             shown.filter((p) => p.updated).length,
           ],
           [
-            role === "bishop" ? "Bishops not in good standing" : "Pastors not in good standing",
+            (role === "bishop" ? "Bishops not in good standing" : "Pastors not in good standing") + (mode === "past" ? ` in ${year}` : ""),
             shown.filter((p) => !p.updated).length,
           ],
-        ].filter(([label]) => mode !== "past" || !label.includes("not in good")).map(([label, n]) => (
+        ].map(([label, n]) => (
           <div key={label}>
             <span>{label}</span>
             <strong>{n.toLocaleString()}</strong>
