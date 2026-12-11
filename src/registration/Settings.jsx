@@ -95,8 +95,10 @@ function TestAccounts({ state, perform }) {
 // denomination can have its own deadline. Registration stays open; anyone there not in good
 // standing comes off the public pages, and comes back once they are in good standing.
 function GroupDeadlines({ state, perform }) {
-  const applied = deadlineOf(state).groups;
-  const [pick, setPick] = useState('');
+  const { groups: applied, scheduled } = deadlineOf(state);
+  const [pick, setPick] = useState(''), [date, setDate] = useState('');
+  const dayName = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const today = new Date().toISOString().slice(0, 10);
   const [confirming, setConfirming] = useState(false);
   const churchSections = new Set(['United Denominations of Lighthouse Group of Churches', 'First Love Movement', 'Affiliated Denominations']);
   const groups = orderGroupOptions(state.pageStructure || ORDER_STRUCTURE).filter((s) => churchSections.has(s.name)).flatMap((s) => s.options.map((o) => o.name));
@@ -108,12 +110,16 @@ function GroupDeadlines({ state, perform }) {
   const count = (t) => { const m = [...deadlineMembers(state, people, t)]; const onList = m.filter((id) => ok.has(id)).length; return { kept: onList + deadlineNewMembers(state, people, t), removed: m.length - onList }; };
   const n = target ? count(target) : null;
   const done = (t) => applied.some((g) => g.kind === t.kind && g.name.toLowerCase() === t.name.toLowerCase());
-  return <Category title="Deadline for one group or denomination" summary={applied.length ? `Applied: ${applied.map((g) => g.name).join(', ')}` : 'None applied'}>
+  return <Category title="Deadline for one group or denomination" summary={[applied.length ? `Applied: ${applied.map((g) => g.name).join(', ')}` : '', scheduled.length ? `Dates set: ${scheduled.map((g) => `${g.name} (${g.date})`).join(', ')}` : ''].filter(Boolean).join(' · ') || 'None applied'}>
     <p>Use this when a group (or a denomination) has had its time to register. Everyone in it who is <b>not</b> in good standing comes off every public page. Nobody in any other group is touched, and registration stays open: anyone who registers later comes back on once they are in good standing. Their records stay here.</p>
     {applied.length > 0 && <ul className="reg-group-deadlines">{applied.map((g) => { const c = count(g); return <li key={`${g.kind}:${g.name}`}>
       <span><b>{g.name}</b>{g.kind === 'denomination' ? ' (denomination)' : ''} · applied {g.at ? new Date(g.at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : ''} · {c.kept.toLocaleString()} shown, {c.removed.toLocaleString()} taken off</span>
       <button type="button" className="reg-secondary" onClick={() => perform('liftGroupDeadline', { kind: g.kind, name: g.name }, `The deadline for ${g.name} is lifted.`)}>Lift</button>
     </li>; })}</ul>}
+    {scheduled.length > 0 && <ul className="reg-group-deadlines">{scheduled.map((g) => <li key={`s:${g.kind}:${g.name}`}>
+      <span><b>{g.name}</b>{g.kind === 'denomination' ? ' (denomination)' : ''} · deadline <b>{dayName(g.date)}</b>. It applies by itself at the end of that day (midnight GMT).</span>
+      <button type="button" className="reg-secondary" onClick={() => perform('cancelGroupDeadlineDate', { kind: g.kind, name: g.name }, `The date for ${g.name} is removed.`)}>Remove date</button>
+    </li>)}</ul>}
     <label className="reg-field"><span>Group or denomination</span>
       <select value={pick} onChange={(e) => { setPick(e.target.value); setConfirming(false); }}>
         <option value="">Choose…</option>
@@ -125,8 +131,15 @@ function GroupDeadlines({ state, perform }) {
       ? <p className="reg-small">The deadline for <b>{target.name}</b> is already applied.</p>
       : <>
         <p className="reg-deadline-counts"><span><b>{n.kept.toLocaleString()}</b> in good standing stay on the pages</span><span><b>{n.removed.toLocaleString()}</b> would be taken off</span></p>
+        <label className="reg-field"><span>Deadline date</span>
+          <input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <p className="reg-small">On this date's end (midnight GMT) the deadline applies by itself. Admin shows it as a reminder until then. The sign-up pages do not show it.</p>
         {!confirming
-          ? <div className="reg-form-actions"><button type="button" className="reg-primary" onClick={() => setConfirming(true)}>Apply the deadline for {target.name}…</button></div>
+          ? <div className="reg-form-actions">
+              <button type="button" className="reg-secondary" disabled={!date} onClick={() => { perform('scheduleGroupDeadline', { ...target, date }, `The deadline for ${target.name} is set for ${dayName(date)}.`); setPick(''); setDate(''); }}>Set the date</button>
+              <button type="button" className="reg-primary" onClick={() => setConfirming(true)}>Apply now…</button>
+            </div>
           : <div className="reg-deadline-confirm" role="alert">
               <p><b>Are you sure?</b> <b>{n.removed.toLocaleString()}</b> {n.removed === 1 ? 'person' : 'people'} in {target.name} will be taken off every public page now.</p>
               <div className="reg-form-actions">

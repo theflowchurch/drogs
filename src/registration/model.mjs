@@ -745,7 +745,21 @@ export const deadlineOf = (state) => ({ applied: Boolean(state?.deadline?.applie
   // standing in that year (or this year) are on the public pages (office, 11 Dec).
   year: Number(state?.deadline?.year) || 0, keep: Number(state?.deadline?.keep) || 0,
   // Office, 11 Dec: a deadline for one group (UD Ghana Central) or one denomination at a time.
-  groups: (Array.isArray(state?.deadline?.groups) ? state.deadline.groups : []).filter((g) => g && ["group", "denomination"].includes(g.kind) && g.name) });
+  ...groupDeadlines(state) });
+// Office, 12 Dec: a group's deadline can be given a date. It applies by itself at the end of
+// that day (midnight GMT); until then Admin shows it as a reminder.
+export const deadlineDue = (date, now = Date.now()) => /^\d{4}-\d{2}-\d{2}$/.test(date || "") && now >= Date.parse(`${date}T00:00:00Z`) + 86400000;
+function groupDeadlines(state) {
+  const valid = (g) => g && ["group", "denomination"].includes(g.kind) && g.name;
+  const same = (a, b) => a.kind === b.kind && normalName(a.name) === normalName(b.name);
+  const groups = (Array.isArray(state?.deadline?.groups) ? state.deadline.groups : []).filter(valid);
+  const planned = (Array.isArray(state?.deadline?.scheduled) ? state.deadline.scheduled : []).filter((g) => valid(g) && g.date);
+  const due = planned.filter((g) => deadlineDue(g.date) && !groups.some((x) => same(x, g)));
+  return {
+    groups: [...groups, ...due.map((g) => ({ kind: g.kind, name: g.name, date: g.date, at: new Date(Date.parse(`${g.date}T00:00:00Z`) + 86400000).toISOString(), by: g.by || "" }))],
+    scheduled: planned.filter((g) => !deadlineDue(g.date) && !groups.some((x) => same(x, g))),
+  };
+}
 // Who is in a group (as Admin's group filter has it: a bishop by his Order groups, a pastor
 // by his bishop's) or in a denomination.
 export function deadlineMembers(state, people, target, extra = []) {
@@ -2527,9 +2541,27 @@ export function applyAction(
     const name = String(payload.name || "").trim();
     if (!name) throw Error("Choose a group or denomination.");
     const d = deadlineOf(state);
-    const others = d.groups.filter((g) => !(g.kind === kind && normalName(g.name) === normalName(name)));
-    state.deadline = { ...d, groups: action === "applyGroupDeadline" ? [...others, { kind, name, at: now, by: actor.email || "" }] : others };
+    const notThis = (g) => !(g.kind === kind && normalName(g.name) === normalName(name));
+    const others = d.groups.filter(notThis);
+    // Applying it now, or lifting it, also clears any date set for it.
+    state.deadline = { ...d, scheduled: d.scheduled.filter(notThis), groups: action === "applyGroupDeadline" ? [...others, { kind, name, at: now, by: actor.email || "" }] : others };
     detail = { kind, name, kept: Number(payload.kept) || 0, removed: Number(payload.removed) || 0 };
+  } else if (action === "scheduleGroupDeadline" || action === "cancelGroupDeadlineDate") {
+    // Office, 12 Dec: a date for one group's or denomination's deadline; it applies by itself.
+    office();
+    const kind = payload.kind === "denomination" ? "denomination" : "group";
+    const name = String(payload.name || "").trim();
+    if (!name) throw Error("Choose a group or denomination.");
+    const date = String(payload.date || "").trim();
+    const d = deadlineOf(state);
+    const notThis = (g) => !(g.kind === kind && normalName(g.name) === normalName(name));
+    if (action === "scheduleGroupDeadline") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw Error("Choose a date.");
+      if (deadlineDue(date)) throw Error("Choose today or a later date.");
+      if (!d.groups.every(notThis)) throw Error(`The deadline for ${name} is already applied.`);
+    }
+    state.deadline = { ...d, scheduled: [...d.scheduled.filter(notThis), ...(action === "scheduleGroupDeadline" ? [{ kind, name, date, by: actor.email || "", setAt: now }] : [])] };
+    detail = { kind, name, ...(date ? { date } : {}) };
   } else if (action === "setBlocked") {
     office();
     const list = (Array.isArray(payload.blocked) ? payload.blocked : []).map((b) => ({

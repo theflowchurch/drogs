@@ -77,6 +77,7 @@ import {
   referenceMatches,
   directoryPeople,
   deadlineHidden,
+  deadlineOf,
   officeRemoved,
   todoFor,
   inGoodStanding,
@@ -1746,6 +1747,8 @@ const ACTION_LABELS = {
                   applyDeadline: "Registration deadline applied",
                   applyGroupDeadline: "Deadline applied for a group",
                   liftGroupDeadline: "Group deadline lifted",
+                  scheduleGroupDeadline: "Group deadline date set",
+                  cancelGroupDeadlineDate: "Group deadline date removed",
                   liftDeadline: "Registration deadline lifted",
                   setDeadlineDate: "Registration deadline date set",
                   broadcast: "Email sent to members",
@@ -1814,7 +1817,7 @@ function detailWords(detail, state) {
 function MyActivity({ state, actor }) {
   const mine = (state.audit || [])
     .filter((a) => a.actor === actor.id || a.target === actor.id)
-    .filter((a) => !["save", "choosePhoto", "apiKeyCreated", "apiKeyRevoked", "setCatalog", "setFees", "setSignup", "applyDeadline", "liftDeadline", "applyGroupDeadline", "liftGroupDeadline", "setDeadlineDate", "broadcast", "openYear", "editReference", "hideReference", "deleteReference", "addReference"].includes(a.action))
+    .filter((a) => !["save", "choosePhoto", "apiKeyCreated", "apiKeyRevoked", "setCatalog", "setFees", "setSignup", "applyDeadline", "liftDeadline", "applyGroupDeadline", "liftGroupDeadline", "scheduleGroupDeadline", "cancelGroupDeadlineDate", "setDeadlineDate", "broadcast", "openYear", "editReference", "hideReference", "deleteReference", "addReference"].includes(a.action))
     .slice()
     .reverse()
     .slice(0, 50);
@@ -3075,6 +3078,11 @@ function OfficeTodo({ state, actor, onOpen, perform }) {
       <ul>{list.slice(0, 6).map((r) => <li key={r.userId}><b>{r.data.name}</b> <small>{note(r)}</small></li>)}{list.length > 6 && <li><small>and {list.length - 6} more</small></li>}</ul>
       <button type="button" className="reg-text" onClick={() => onOpen(view)}>Open {title.toLowerCase().replace(/ \(.*\)/, "")} →</button>
     </div>)}</div>}
+    {deadlineOf(state).scheduled.length > 0 && <div className="reg-todo-group">
+      <h3>Deadlines coming up <b>{deadlineOf(state).scheduled.length}</b></h3>
+      <ul>{[...deadlineOf(state).scheduled].sort((a, b) => a.date.localeCompare(b.date)).map((g) => <li key={`${g.kind}:${g.name}`}><b>{g.name}</b> <small>{new Date(`${g.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })} · applies by itself at the end of that day (midnight GMT)</small></li>)}</ul>
+      <p className="reg-small">Change or remove a date in Settings › Deadline for one group or denomination.</p>
+    </div>}
     {todo.transfersDue.length > 0 && <div className="reg-todo-group reg-dupes">
       <h3>Pastor move requests for the office <b>{todo.transfersDue.length}</b></h3>
       <p className="reg-small">A bishop asked for these pastors and their bishop has not answered in 7 days (or has no account). Agree to move each pastor, or decline.</p>

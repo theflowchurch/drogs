@@ -56,3 +56,21 @@ test('put back brings back only those in good standing in the deadline year', ()
   s.registrations = [...s.registrations, reg('B325', 2028)];
   assert.ok(!new Set(deadlineHidden(s, people)).has('B325'), 'registering again brings him back');
 });
+
+test('a group deadline with a date applies by itself at the end of that day', () => {
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  let s = { ...emptyState(), year: 2027 };
+  s = applyAction(s, office, 'scheduleGroupDeadline', { kind: 'group', name: 'UD Ghana Central', date: day(3) }, undefined, people);
+  assert.equal(deadlineHidden(s, people).length, 0, 'not before the date');
+  assert.equal(s.deadline.scheduled.length, 1);
+  assert.throws(() => applyAction(s, office, 'scheduleGroupDeadline', { kind: 'group', name: 'UD Ghana Central', date: day(-2) }, undefined, people), /later date/);
+  // The date passes.
+  s.deadline.scheduled[0].date = day(-1);
+  assert.ok(new Set(deadlineHidden(s, people)).has('B136'), 'applied by itself after the day');
+  assert.equal(s.signup?.closed ?? false, false, 'registration stays open');
+  s = applyAction(s, office, 'liftGroupDeadline', { kind: 'group', name: 'UD Ghana Central' }, undefined, people);
+  assert.deepEqual(deadlineHidden(s, people), [], 'lifting it clears the date too');
+  s = applyAction(s, office, 'scheduleGroupDeadline', { kind: 'denomination', name: 'Anagkazo Assemblies', date: day(5) }, undefined, people);
+  s = applyAction(s, office, 'cancelGroupDeadlineDate', { kind: 'denomination', name: 'Anagkazo Assemblies' }, undefined, people);
+  assert.equal(s.deadline.scheduled.length, 0);
+});
