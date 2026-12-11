@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import * as api from './client';
 // Office-managed integration settings. Saved values are never shown back; the
 // office sees only whether each one is set.
-import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences, deadlineOf, deadlineMembers } from './model.mjs';
+import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences, deadlineOf, deadlineMembers, deadlineNewMembers } from './model.mjs';
 import { orderGroupOptions } from './order-choices.mjs';
 import { ORGANISATIONS as ORDER_STRUCTURE } from './ministry-organisations.mjs';
 import { rosterFrom } from './live-roster.mjs';
@@ -105,7 +105,7 @@ function GroupDeadlines({ state, perform }) {
   const roll = (state.roll || []).filter((r) => r.referenceId || r.id);
   const ok = new Set(roll.flatMap((r) => [r.referenceId, r.id]).filter(Boolean));
   const people = rosterFrom(state, fallbackPeople);
-  const count = (t) => { const m = [...deadlineMembers(state, people, t)]; const kept = m.filter((id) => ok.has(id)).length; return { kept, removed: m.length - kept }; };
+  const count = (t) => { const m = [...deadlineMembers(state, people, t)]; const onList = m.filter((id) => ok.has(id)).length; return { kept: onList + deadlineNewMembers(state, people, t), removed: m.length - onList }; };
   const n = target ? count(target) : null;
   const done = (t) => applied.some((g) => g.kind === t.kind && g.name.toLowerCase() === t.name.toLowerCase());
   return <Category title="Deadline for one group or denomination" summary={applied.length ? `Applied: ${applied.map((g) => g.name).join(', ')}` : 'None applied'}>
