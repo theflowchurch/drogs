@@ -762,17 +762,21 @@ function groupDeadlines(state) {
 }
 // Who is in a group (as Admin's group filter has it: a bishop by his Order groups, a pastor
 // by his bishop's) or in a denomination.
-export function deadlineMembers(state, people, target, extra = []) {
-  const all = withOrderGroups([...overlayReferences(people, state), ...extra], state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
+export function deadlineMembers(state, people, target) {
+  // Office, 12 Dec: the same people Admin's Directory shows for the group (their latest
+  // registration decides their bishop and group), so the counts match.
+  const all = withOrderGroups(directoryPeople(state, people), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
   const key = (v) => normalName(v).replace(/^the /, "");
   const name = key(target.name);
   return new Set(all.filter((p) => target.kind === "denomination" ? key(p.denomination) === name : key(p.group) === name || (p.orderGroups || []).some((g) => key(g) === name)).map((p) => p.id));
 }
-// Office, 12 Dec: the people in good standing in a group who are not on our list (new sign-ups);
-// they stay on the pages, and the Settings count includes them.
-export function deadlineNewMembers(state, people, target) {
-  const fresh = (state.roll || []).filter((r) => !r.referenceId).map((r, i) => ({ ...r, id: `fresh:${r.id || i}` }));
-  return [...deadlineMembers(state, people, target, fresh)].filter((id) => id.startsWith('fresh:')).length;
+// Office, 12 Dec: how many in a group stay and how many come off, as Admin counts them.
+export function deadlineCounts(state, people, target) {
+  const ok = goodStandingIds(state, people);
+  const good = (id) => ok.has(id.startsWith('new:') ? `u:${id.slice(4)}` : id);
+  const m = [...deadlineMembers(state, people, target)];
+  const kept = m.filter(good).length;
+  return { kept, removed: m.length - kept };
 }
 // Who the deadline takes off the public pages: everyone on our lists not in good standing
 // (only those in the groups or denominations whose deadline has been applied).

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import * as api from './client';
 // Office-managed integration settings. Saved values are never shown back; the
 // office sees only whether each one is set.
-import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences, deadlineOf, deadlineMembers, deadlineNewMembers } from './model.mjs';
+import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences, deadlineOf, deadlineCounts } from './model.mjs';
 import { orderGroupOptions } from './order-choices.mjs';
 import { ORGANISATIONS as ORDER_STRUCTURE } from './ministry-organisations.mjs';
 import { rosterFrom } from './live-roster.mjs';
@@ -104,10 +104,8 @@ function GroupDeadlines({ state, perform }) {
   const groups = orderGroupOptions(state.pageStructure || ORDER_STRUCTURE).filter((s) => churchSections.has(s.name)).flatMap((s) => s.options.map((o) => o.name));
   const denominations = [...new Set(Object.values(catalogOf(state).denominations || {}).flat())].sort((a, b) => a.localeCompare(b));
   const target = pick ? { kind: pick.startsWith('d:') ? 'denomination' : 'group', name: pick.slice(2) } : null;
-  const roll = (state.roll || []).filter((r) => r.referenceId || r.id);
-  const ok = new Set(roll.flatMap((r) => [r.referenceId, r.id]).filter(Boolean));
   const people = rosterFrom(state, fallbackPeople);
-  const count = (t) => { const m = [...deadlineMembers(state, people, t)]; const onList = m.filter((id) => ok.has(id)).length; return { kept: onList + deadlineNewMembers(state, people, t), removed: m.length - onList }; };
+  const count = (t) => deadlineCounts(state, people, t);
   const n = target ? count(target) : null;
   const done = (t) => applied.some((g) => g.kind === t.kind && g.name.toLowerCase() === t.name.toLowerCase());
   return <Category title="Deadline for one group or denomination" summary={[applied.length ? `Applied: ${applied.map((g) => g.name).join(', ')}` : '', scheduled.length ? `Dates set: ${scheduled.map((g) => `${g.name} (${g.date})`).join(', ')}` : ''].filter(Boolean).join(' · ') || 'None applied'}>
