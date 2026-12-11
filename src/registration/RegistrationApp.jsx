@@ -77,6 +77,7 @@ import {
   referenceMatches,
   directoryPeople,
   deadlineHidden,
+  goodStandingIds,
   deadlineOf,
   officeRemoved,
   todoFor,
@@ -3435,6 +3436,10 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
   }, [scope, role, order, byConfirmed]);
   // The Pastors view lists the bishops too; the good-standing boxes count pastors only.
   const shown = role === "pastor" ? list.filter((p) => p.role === "pastor" || isLay(p)) : list;
+  // Office, 12 Dec: "in good standing" is as the public pages and the deadlines have it
+  // (confirmed and paid), so every count in Admin agrees. Past years keep their own.
+  const okIds = useMemo(() => goodStandingIds(state, rosterFrom(state, people)), [state]);
+  const standing = (p) => mode === "past" ? p.updated : okIds.has(p.id.startsWith("new:") ? `u:${p.id.slice(4)}` : p.id);
   useEffect(() => setLimit(pageFor(role)), [filter, role]);
   const options = useMemo(
     () => filterOptions(all, filter.org, filter.group),
@@ -3483,11 +3488,11 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
           // Office, 10 Dec: only the people of the view shown (the Pastors view also lists bishops).
           [
             (role === "bishop" ? "Bishops in good standing" : "Pastors in good standing") + (mode === "past" ? ` in ${year}` : ""),
-            shown.filter((p) => p.updated).length,
+            shown.filter(standing).length,
           ],
           [
             (role === "bishop" ? "Bishops not in good standing" : "Pastors not in good standing") + (mode === "past" ? ` in ${year}` : ""),
-            shown.filter((p) => !p.updated).length,
+            shown.filter((p) => !standing(p)).length,
           ],
         ].map(([label, n]) => (
           <div key={label}>
