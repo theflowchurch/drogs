@@ -2,7 +2,7 @@ import { denominationSite, churchHref } from '../registration/denomination-sites
 import { fellowshipByPath } from '../registration/fellowship.mjs';
 import { readBody, jsonBody } from './api-body.mjs';
 import { createManagementApi } from './management-api.mjs';
-import { readAccounts, readLogins, removeAccounts, changeAccountEmail } from './accounts.mjs';
+import { readAccounts, readLogins, removeAccounts, changeAccountEmail, readArchive, restoreArchived } from './accounts.mjs';
 import { createKeyService } from './api-keys.mjs';
 import { createSupport } from './support.mjs';
 import { applySettings, bootstrapSettings, describeSettings, officeMembers, readSettings, writeSettings } from './settings.mjs';
@@ -408,7 +408,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       // Still waiting at the moment of removal (a bishop may have just confirmed).
       const current = (await transaction(pool, conn => readState(conn, true))).registrations.find(y => y.userId === r.userId && y.year === r.year);
       if (current?.status !== 'unclaimed') continue;
-      await removeAccounts(pool, config, { id: '' }, { user: r.userId });
+      await removeAccounts(pool, config, { id: '', email: 'The site' }, { user: r.userId }, 'Their bishop did not confirm them within a week');
       try { if (to) await mailer.sendMail(deadlineMail('removed', { to, ...who(r) })); } catch (error) { console.error('removal email failed:', error?.message || error); }
       removed++;
     }
@@ -683,6 +683,16 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const done = await changeAccountEmail(pool, config, actor.id, next);
         publicCache.at = 0;
         return json({ ok: true, ...done });
+      }
+      if (path === '/api/registration/accounts/removed' && method === 'GET') {
+        if (!actor.office) throw new HttpError(403, 'Office access required.');
+        return json(await readArchive(pool, url));
+      }
+      if (path === '/api/registration/accounts/bring-back' && method === 'POST') {
+        if (!actor.office) throw new HttpError(403, 'Office access required.');
+        const done = await restoreArchived(pool, actor, await jsonBody(request));
+        publicCache.at = 0;
+        return json(done);
       }
       if (path === '/api/registration/accounts/remove' && method === 'POST') {
         if (!actor.office) throw new HttpError(403, 'Office access required.');

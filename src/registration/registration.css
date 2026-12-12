@@ -4518,3 +4518,12 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-ask-status.declined,.reg-ask-status.outdated{color:#8a2b2b}
 
 .reg-deadline-who{margin:0 0 14px}.reg-deadline-who summary{cursor:pointer;font-weight:600}.reg-deadline-who ul{max-height:320px;overflow:auto;margin:8px 0 0;padding-left:20px}.reg-deadline-who li{margin:2px 0}.reg-deadline-who small{color:var(--muted,#6b7280)}
+/* Admin › Accounts › Removed accounts (12 Dec) */
+.reg-removed .reg-field { max-width: 420px; margin-bottom: 12px; }
+.reg-removed td > span, .reg-removed td > small { display: block; }
+.reg-removed-details { margin: 8px 0 0; display: grid; gap: 4px; font-size: .88rem; }
+.reg-removed-details > div { display: flex; gap: 8px; }
+.reg-removed-details dt { min-width: 130px; color: #6b6b6b; }
+.reg-removed-details dd { margin: 0; }
+.reg-removed-back { opacity: .6; }
+.reg-removed-done { color: #2e7d32; font-weight: 600; }

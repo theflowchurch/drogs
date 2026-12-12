@@ -18,7 +18,7 @@ export async function transaction(pool, fn, tries = 3) {
   }
 }
 export async function migrate(pool) {
-  for (const name of ['001_registration.sql', '002_api_keys.sql', '003_account_activity.sql', '004_media_blobs.sql', '005_config.sql', '006_office.sql', '007_passwords.sql', '008_login_failures.sql', '009_outbox.sql', '010_email_log.sql', '011_view_log.sql']) {
+  for (const name of ['001_registration.sql', '002_api_keys.sql', '003_account_activity.sql', '004_media_blobs.sql', '005_config.sql', '006_office.sql', '007_passwords.sql', '008_login_failures.sql', '009_outbox.sql', '010_email_log.sql', '011_view_log.sql', '012_archive.sql']) {
     const sql = await readFile(new URL(`../../mysql/${name}`, import.meta.url), 'utf8');
     for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) await pool.query(statement);
   }
@@ -64,12 +64,24 @@ export async function persistState(conn, before, after) {
     await conn.execute('UPDATE dr_state SET data=? WHERE id=1', [JSON.stringify(Object.fromEntries(OFFICE_FIELDS.map(k => [k, after[k] ?? null])))]);
   // Records the office deleted
   const gone = (field, key) => { const keep = new Set(after[field].map(key)); return before[field].filter(v => !keep.has(key(v))); };
-  for (const r of gone('registrations', r => `${r.userId}:${r.year}`))
+  // Office, 12 Dec: nothing is fully deleted. A registration or record the office removes
+  // is copied to dr_archive first (Admin › Accounts › Removed), from where it can come back.
+  const keep = async (userId, saved, reason) => {
+    const [[u]] = await conn.execute('SELECT email FROM dr_users WHERE id=?', [userId]);
+    const reg = saved.dr_registrations?.[0]?.data, prof = saved.dr_profiles?.[0]?.data;
+    await conn.execute('INSERT INTO dr_archive (user_id,email,name,role,removed_at,reason,removed_by,saved) VALUES (?,?,?,?,?,?,?,?)',
+      [userId, u?.email || reg?.data?.email || prof?.email || '', String(reg?.data?.name || prof?.name || '').slice(0, 200), String(reg?.data?.role || prof?.role || '').slice(0, 40), Date.now(), reason, 'The office', JSON.stringify(saved)]);
+  };
+  for (const r of gone('registrations', r => `${r.userId}:${r.year}`)) {
+    await keep(r.userId, { dr_registrations: [{ user_id: r.userId, registration_year: r.year, photo_key: r.data?.photo || null, proof_key: r.proof || null, data: r }] }, `${r.year} registration deleted`);
     await conn.execute('DELETE FROM dr_registrations WHERE user_id=? AND registration_year=?', [r.userId, r.year]);
+  }
   for (const r of gone('rosters', r => r.id))
     await conn.execute('DELETE FROM dr_rosters WHERE id=?', [r.id]);
-  for (const p of gone('profiles', p => p.id))
+  for (const p of gone('profiles', p => p.id)) {
+    await keep(p.id, { dr_profiles: [{ id: p.id, data: p }] }, 'Record deleted');
     await conn.execute('DELETE FROM dr_profiles WHERE id=?', [p.id]);
+  }
   const changed = (field, key) => {
     const old = new Map(before[field].map(v => [key(v), JSON.stringify(v)]));
     return after[field].filter(v => old.get(key(v)) !== JSON.stringify(v));
