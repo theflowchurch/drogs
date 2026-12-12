@@ -141,3 +141,20 @@ test('7 Dec exception: only pastors due on 8 December move to the same time on 9
   const again = syncRoll(s, refs, 'x');
   assert.equal(claimDeadline((again || s).registrations.find((r) => r.userId === 'a')), '2026-12-09T09:15:00.000Z', 'never a second day');
 });
+
+test('12 Dec: the five brought back move from Bishop Kenneth Kissi Bamfo to Bishop Emmanuel Tetteh, still waiting for him to confirm them', async () => {
+  const { syncRoll, claimDeadline } = await import('../../src/registration/model.mjs');
+  const more = [...refs, { id: 'B55', role: 'bishop', name: 'Emmanuel Tetteh', ...base }, { id: 'B106', role: 'bishop', name: 'Kenneth Kissi Bamfo', ...base }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, more, 'x').officeFixes.filter((id) => id !== 'five-to-tetteh-2026-12-12');
+  const waiting = (userId) => ({ userId, year: 2027, status: 'unclaimed', holdMatch: true, payment: 'verified', submittedAt: '2026-12-01T10:00:00Z', claimWaitFrom: '2026-12-12T10:05:00Z', data: { role: 'pastor', name: userId, bishopId: 'B106', bishopName: 'Kenneth Kissi Bamfo' } });
+  let s = { ...emptyState(), officeFixes: done, registrations: [waiting('93675bf9-59ce-4deb-b4ee-f26696e35f17'), waiting('44e795f1-52b9-4389-872c-f914b794bbf2'), waiting('someone-else')] };
+  s = syncRoll(s, more, 'x');
+  const by = Object.fromEntries(s.registrations.map((r) => [r.userId, r]));
+  for (const id of ['93675bf9-59ce-4deb-b4ee-f26696e35f17', '44e795f1-52b9-4389-872c-f914b794bbf2']) {
+    assert.equal(by[id].data.bishopId, 'B55'); assert.equal(by[id].data.bishopName, 'Emmanuel Tetteh');
+    assert.equal(by[id].status, 'unclaimed', 'he confirms them'); assert.equal(by[id].payment, 'verified');
+    assert.equal(claimDeadline(by[id]), '2026-12-19T10:05:00.000Z', 'the week they were given is unchanged');
+  }
+  assert.equal(by['someone-else'].data.bishopId, 'B106', 'no one else moves');
+  assert.ok(s.officeFixes.includes('five-to-tetteh-2026-12-12'));
+});

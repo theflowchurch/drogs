@@ -329,7 +329,13 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // Machaneh and Makarios City Church stay where they are.
   { id: 'ursc-denomination-2026-11-26', moveToDenomination: { to: 'United Reasonable Service Church', organization: 'United Denominations', group: 'Reasonable Service',
     bishops: ['B121', 'B110', 'B155', 'B94', 'B113', 'B10', 'B45', 'B19', 'BO200', 'BO201', 'B39', 'B188', 'B324', 'B148', 'B327', 'BO207', 'BO208', 'BO202', 'B152', 'B138', 'B322'],
-    emptied: ['Allos Mega Church', 'Anointed People International', 'Anointed Word Chapel Int', 'Glory Life Hope Center', 'Keep My Word Chapel International', 'The Mega Church – Grace Chapel', 'The Mega Church – Nachal Cathedral', 'True Son Chapel International'] } }];
+    emptied: ['Allos Mega Church', 'Anointed People International', 'Anointed Word Chapel Int', 'Glory Life Hope Center', 'Keep My Word Chapel International', 'The Mega Church – Grace Chapel', 'The Mega Church – Nachal Cathedral', 'True Son Chapel International'] } },
+  // Office, 12 Dec: the five pastors brought back from the 10 Dec backup move from Bishop
+  // Kenneth Kissi Bamfo to Bishop Emmanuel Tetteh, who confirms them (Edward Boateng, Isaac
+  // Affum, Godfred Gyamfi, James Ofori, Stella Adane). The other five on the office's list
+  // were already under him.
+  { id: 'five-to-tetteh-2026-12-12', moveToBishop: { to: 'B55', users: ['93675bf9-59ce-4deb-b4ee-f26696e35f17', 'a6861c43-19b4-480d-a8a9-6f00bb53f718', '2b0f2497-a8d3-43cd-a2f5-49934b7673f4', '120e522c-f47a-489e-8bf6-dfd119a64668', '44e795f1-52b9-4389-872c-f914b794bbf2'] } },
+];
 const pendingFixes = (state) => OFFICE_FIXES.filter(f => !(state.officeFixes || []).includes(f.id));
 export function syncRoll(state, people, version) {
   if (state.rollSync === version && state.submittedSourceSync === 'submitted-only-v1' && !pendingFixes(state).length) return null;
@@ -426,7 +432,7 @@ export function syncRoll(state, people, version) {
     const recs = new Set(records.filter((id) => ids.has(id)));
     for (const id of recs) { const o = next.overrides[id] || {}; next.overrides[id] = { ...o, bishop: toName, _officeFields: [...new Set([...(o._officeFields || []), 'bishop'])] }; }
     const moved = new Set([...users, ...(next.registrations || []).filter((r) => recs.has(r.data?.referenceId)).map((r) => r.userId), ...(next.profiles || []).filter((p) => recs.has(p.referenceId)).map((p) => p.id)]);
-    next.registrations = (next.registrations || []).map((r) => moved.has(r.userId) && r.data?.role === 'pastor' ? { ...r, data: { ...r.data, bishopId: to, bishopFirstName: parts.slice(0, -1).join(' '), bishopLastName: parts.at(-1) } } : r);
+    next.registrations = (next.registrations || []).map((r) => moved.has(r.userId) && r.data?.role === 'pastor' ? { ...r, data: { ...r.data, bishopId: to, bishopFirstName: parts.slice(0, -1).join(' '), bishopLastName: parts.at(-1), ...(r.data.bishopName ? { bishopName: toName } : {}) } } : r);
     if (toAccount) next.rosters = (next.rosters || []).map((x) => x.status === 'active' && (moved.has(x.pastorId) || recs.has(x.referenceId)) ? { ...x, bishopId: toAccount } : x);
   }
   for (const fix of fixes) for (const { id, into } of fix.retire || []) {
