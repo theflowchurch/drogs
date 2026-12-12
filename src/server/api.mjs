@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
+import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { verifyWebhook, codeOf, shape } from './email-log.mjs';
@@ -270,6 +270,106 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     }
     return told;
   }
+  // Office, 12 Dec: one reminder, once, to every pastor still waiting for their bishop and
+  // to every bishop who has pastors waiting, with the date. Like the 2 Dec notice: the
+  // first run notes the time, so only those waiting then are told, each once.
+  const CONFIRM_NOTICE = 'NOTICE_CONFIRM_REMINDER_2026_12_12';
+  const esc = v => String(v || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const p12 = 'margin:0 0 12px', box = 'margin:0 0 12px;padding:12px 14px;background:#fff7e6;border:1px solid #f1c56b;border-radius:8px;color:#5c3d00';
+  function bishopWaitingMail({ to, dear, pastors }) {
+    const one = pastors.length === 1;
+    const first = one ? `${pastors[0].name} has registered on Kuriake Castle and is waiting for you to confirm them.` : `These pastors have registered on Kuriake Castle and are waiting for you to confirm them:`;
+    const list = one ? [] : pastors.map(p => `${p.name} (by ${longDay(p.deadline)})`);
+    const date = one ? `Please confirm them by ${longDay(pastors[0].deadline)}.` : 'Please confirm each pastor by the date shown.';
+    const after = 'Any pastor not confirmed by their date will have their registration and account removed.';
+    const how = 'Please sign in to Kuriake Castle and select Confirm Pastor for each pastor under your oversight, or Not My Pastor if they are not.';
+    return brandedMail({ from: config.from, to, subject: one ? `Reminder: please confirm ${pastors[0].name} by ${longDay(pastors[0].deadline)}` : `Reminder: ${pastors.length} pastors are waiting for you to confirm them`,
+      text: `Dear ${dear},\n\n${first}\n${list.map(l => `- ${l}`).join('\n')}${list.length ? '\n' : ''}\n${date} ${after}\n\n${how}\n\nKuriake Castle`,
+      html: `<p style="${p12}">Dear ${esc(dear)},</p><p style="${p12}">${esc(first)}</p>${list.length ? `<ul style="${p12}">${list.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<p style="${box}"><b>${esc(date)}</b> ${esc(after)}</p><p style="margin:0 0 18px">${esc(how)}</p><p style="margin:0">Kuriake Castle</p>` });
+  }
+  async function noticeConfirm(state, now = Date.now()) {
+    let [[row]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [CONFIRM_NOTICE]);
+    if (!row) { await pool.execute('INSERT IGNORE INTO dr_config (name,value,updated_at) VALUES (?,?,?)', [CONFIRM_NOTICE, new Date(now).toISOString(), now]); [[row]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [CONFIRM_NOTICE]); }
+    const since = Date.parse(row.value);
+    const waiting = state.registrations.filter(r => r.year === state.year && r.data?.role === 'pastor' && r.status === 'unclaimed' && !r.manual && !r.testAccount
+      && Date.parse(r.submittedAt || r.createdAt || '') < since && Date.parse(claimDeadline(r)) > now);
+    const told = new Set();
+    for (const r of waiting.filter(r => !r.confirmNoticeAt)) {
+      const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [r.userId]);
+      try { if (u?.email) await mailer.sendMail(deadlineMail('reminder', { to: u.email, name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: claimDeadline(r) })); }
+      catch (error) { console.error('confirm reminder failed for one pastor:', error?.message || error); continue; }
+      await markReminder(r.userId, r.year, 'confirmNoticeAt', now);
+      await markReminder(r.userId, r.year, 'claimReminderAt', now); // this email is their reminder too
+      told.add(r.userId);
+    }
+    // Bishops: each told once, with every pastor of theirs who was waiting then.
+    const BISHOPS = `${CONFIRM_NOTICE}_BISHOPS`;
+    const [[sent]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [BISHOPS]);
+    const done = new Set(sent ? JSON.parse(sent.value) : []);
+    const byBishop = new Map();
+    for (const r of waiting) {
+      if (!r.data.bishopId) continue;
+      const bishop = bishopKeyed(state, r.data.bishopId);
+      const key = bishop?.id || r.data.bishopId;
+      if (done.has(key)) continue;
+      if (!byBishop.has(key)) byBishop.set(key, { bishop, ref: r.data.bishopId, pastors: [] });
+      byBishop.get(key).pastors.push({ name: `${titleFor(r.data)} ${r.data.name}`.trim(), deadline: claimDeadline(r) });
+    }
+    for (const [key, { bishop, ref, pastors }] of byBishop) {
+      const reg = bishop && state.registrations.find(x => x.userId === bishop.id && x.year === state.year);
+      const listed = people.find(p => p.id === (bishop?.referenceId || ref) && p.role === 'bishop');
+      let to = '';
+      if (bishop) { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [bishop.id]); to = u?.email || reg?.data?.email || bishop.email || ''; }
+      else to = listed?.email || '';
+      const name = canonicalPersonName(listed?.id, listed?.name || reg?.data?.name || bishop?.name || '');
+      const dear = `${listed?.title || (reg?.data ? titleFor(reg.data) : 'Bishop')} ${String(name).trim().split(/\s+/)[0] || ''}`.trim();
+      pastors.sort((a, b) => a.deadline.localeCompare(b.deadline));
+      try { if (to) await mailer.sendMail(bishopWaitingMail({ to, dear, pastors })); }
+      catch (error) { console.error('confirm reminder failed for one bishop:', error?.message || error); continue; }
+      done.add(key);
+      await pool.execute('INSERT INTO dr_config (name,value,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE value=VALUES(value),updated_at=VALUES(updated_at)', [BISHOPS, JSON.stringify([...done]), now]);
+    }
+    return told;
+  }
+  // Office, 12 Dec: a member whose church or bishop does not fit the denomination structure
+  // (what Admin shows in red) is asked every week to check their details, until they are
+  // put right. The email does not mention the structure. Checked once an hour.
+  let detailsCheckedAt = 0;
+  const WEEK = 7 * 86400000;
+  function detailsMail({ to, dear }) {
+    const lines = ['Something in the details you filled in on Kuriake Castle is not correct.',
+      'Please sign in to Kuriake Castle, open your profile and check your details carefully, especially your church (denomination) and your bishop. Correct anything that is wrong and save.',
+      'If you have checked and everything is right, please contact the office using the "Any issues?" button on the site.'];
+    return brandedMail({ from: config.from, to, subject: 'Please check your details on Kuriake Castle',
+      text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nKuriake Castle`,
+      html: `<p style="${p12}">Dear ${esc(dear)},</p><p style="${box}"><b>${esc(lines[0])}</b></p><p style="${p12}">${esc(lines[1])}</p><p style="margin:0 0 18px">${esc(lines[2])}</p><p style="margin:0">Kuriake Castle</p>` });
+  }
+  async function remindDetails(state, now = Date.now()) {
+    if (now - detailsCheckedAt < 3600000) return 0;
+    detailsCheckedAt = now;
+    const everyone = directoryPeople({ ...state, hidden: [] }, people.filter(p => !p.unclaimed));
+    const byId = new Map(everyone.map(p => [p.id, p]));
+    const due = new Map();
+    for (const c of structureConflicts(catalogOf(state), everyone)) {
+      if (!['unknown-denomination', 'pastor-bishop-group'].includes(c.kind)) continue; // only what members can change themselves
+      const r = byId.get(c.id)?.registration;
+      if (!r || r.year !== state.year || r.status === 'draft' || r.testAccount) continue;
+      if (r.detailsReminderAt && now - Date.parse(r.detailsReminderAt) < WEEK) continue;
+      due.set(r.userId, r);
+    }
+    let sent = 0;
+    for (const r of due.values()) {
+      const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [r.userId]);
+      if (!u?.email) continue;
+      const dear = `${titleFor(r.data) || 'Pastor'} ${String(r.data.name || '').trim().split(/\s+/)[0] || ''}`.trim();
+      try { await mailer.sendMail(detailsMail({ to: u.email, dear })); }
+      catch (error) { console.error('details reminder failed for one member:', error?.message || error); continue; }
+      await transaction(pool, async conn => { const before = await readState(conn, true); const after = structuredClone(before); const x = after.registrations.find(y => y.userId === r.userId && y.year === r.year); if (x) { x.detailsReminderAt = new Date(now).toISOString(); await persistState(conn, before, after); } });
+      sent++;
+    }
+    if (sent) console.log(`Details reminder: ${sent} sent`);
+    return sent;
+  }
   // Who is told about a sign-up just submitted (or a pastor who just changed bishop):
   // a new bishop's Archbishops (newBishop), and a pastor's bishop (newPastor, 17 Nov).
   function submitNotices(after, userId, submitted) {
@@ -390,6 +490,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const state = await transaction(pool, conn => readState(conn, true));
     const { remind, expire } = claimDeadlines(state, now);
     const told = await noticeTwoWeeks(state, now).catch(error => { console.error('one-week notice failed:', error?.message || error); return new Set(); });
+    for (const id of await noticeConfirm(state, now).catch(error => { console.error('confirm reminder failed:', error?.message || error); return new Set(); })) told.add(id);
+    await remindDetails(state, now).catch(error => console.error('details reminder failed:', error?.message || error));
     const emailOf = async id => { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]); return u?.email || ''; };
     const who = r => ({ name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: claimDeadline(r), test: Boolean(r.testAccount) });
     let reminded = 0, removed = 0;
