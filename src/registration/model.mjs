@@ -2186,6 +2186,20 @@ export function applyAction(
     } else if (typeof payload.receiptText === "string") {
       r.receiptProblems = ["The receipt could not be read clearly enough to check it automatically."];
     }
+  } else if (action === "recheckReceipt") {
+    // Office, 12 Dec: a receipt still waiting for the office is checked again, once, with the
+    // rules as they are now (Mobile Money wording). Only the server does this.
+    const r = state.registrations.find((x) => x.userId === payload.userId && x.year === state.year);
+    if (!r || r.payment !== "pending" || !r.proof || r.paymentReviewedAt) throw Error("Nothing to check.");
+    r.receiptRecheckedAt = now;
+    r.receiptCheck = payload.receiptCheck && ['receipt', 'unclear'].includes(payload.receiptCheck.verdict) ? { verdict: payload.receiptCheck.verdict, reason: String(payload.receiptCheck.reason || '').slice(0, 300) } : r.receiptCheck;
+    if (typeof payload.receiptText === "string" && r.receiptCheck?.verdict === "receipt") {
+      const check = checkReceipt({ text: payload.receiptText, transactionId: r.transactionId, usd: r.amount, rates: payload.rates, ratesThen: r.quoteRates, startedAt: r.createdAt, sentAt: Date.parse(r.paymentSubmittedAt || now),
+        sameReceiptBefore: Boolean(r.proofHash && state.registrations.some((x) => x.userId !== r.userId && x.proofHash === r.proofHash)), aiSigns: String(payload.receiptAi || '') });
+      r.receiptProblems = check.problems;
+      if (check.ok) { r.payment = "verified"; r.paymentAutoVerified = true; r.paymentReviewedAt = now; }
+    }
+    detail = { verified: r.payment === "verified" };
   } else if (action === "recordPaystack") {
     // Only the server calls this, after Paystack confirmed the reference.
     const r = state.registrations.find(

@@ -503,8 +503,42 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       if (standing.length) tellStanding(after, standing).catch(() => {});
     }
   }
+  // Office, 12 Dec: once, every receipt still waiting for the office is read again and checked
+  // with today's rules; those that pass are confirmed, as a new receipt would be.
+  const RECHECK = 'RECHECK_RECEIPTS_2026_12_12';
+  async function recheckReceipts() {
+    const [[done]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [RECHECK]);
+    if (done) return null;
+    const state = await transaction(pool, conn => readState(conn));
+    const waiting = state.registrations.filter(r => r.year === state.year && r.payment === 'pending' && r.proof && !r.paymentReviewedAt && !r.receiptRecheckedAt);
+    let confirmed = 0, checked = 0, failed = 0;
+    for (const r of waiting) {
+      let report;
+      try { report = await storage.receiptReport(r.proof); }
+      catch (error) { if (error?.status === 400) continue; failed++; continue; } // unreadable: left for the office; busy: tried again next minute
+      const rates = await todaysRates();
+      let standing = [], after = null;
+      await transaction(pool, async conn => {
+        const before = await readState(conn, true);
+        const cur = before.registrations.find(x => x.userId === r.userId && x.year === before.year);
+        if (!cur || cur.payment !== 'pending' || cur.paymentReviewedAt) return;
+        after = applyAction(before, { id: 'system', email: '' }, 'recheckReceipt', { userId: r.userId, receiptText: report.text || '', receiptAi: report.aiSigns || '', receiptCheck: { verdict: report.verdict, reason: report.reason }, rates }, undefined, people);
+        standing = newlyStanding(before, after);
+        for (const x of standing) x.standingMailAt = new Date().toISOString();
+        await persistState(conn, before, after);
+      }).catch(error => console.error('receipt re-check failed for one:', error?.message || error));
+      checked++;
+      if (after?.registrations.find(x => x.userId === r.userId && x.year === after.year)?.payment === 'verified') confirmed++;
+      if (standing.length) tellStanding(after, standing).catch(() => {});
+    }
+    if (!failed) await pool.execute('INSERT IGNORE INTO dr_config (name,value,updated_at) VALUES (?,?,?)', [RECHECK, JSON.stringify({ checked, confirmed }), Date.now()]);
+    publicCache.at = 0;
+    console.log(`Receipt re-check: ${checked} checked, ${confirmed} confirmed`);
+    return { checked, confirmed };
+  }
   async function sweepDeadlines(now = Date.now()) {
     await sweepPaystack(now).catch(error => console.error('Paystack check failed:', error?.message || error));
+    await recheckReceipts().catch(error => console.error('receipt re-check failed:', error?.message || error));
     await finishPaid(now).catch(error => console.error('finishing paid sign-ups failed:', error?.message || error));
     const state = await transaction(pool, conn => readState(conn, true));
     const { remind, expire } = claimDeadlines(state, now);
@@ -989,7 +1023,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const { name, payload = {} } = await jsonBody(request);
         if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new HttpError(400, 'Invalid action data.');
         if (name === 'recordPaystack') throw new HttpError(400, 'Payments are recorded after Paystack confirms them.');
-        if (name === 'autoFinish') throw new HttpError(400, 'Unknown action.');
+        if (name === 'autoFinish' || name === 'recheckReceipt') throw new HttpError(400, 'Unknown action.');
         // Read the receipt before taking the global state lock: OCR can take a
         // few seconds, and must not block unrelated registrations.
         // The day's exchange rates go with a registration once, for its receipt check (2 Dec).
