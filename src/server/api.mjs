@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
+import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, deadlineOf, deadlineMembers, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { verifyWebhook, codeOf, shape } from './email-log.mjs';
@@ -210,6 +210,15 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nKuriake Castle`,
         html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#fff7e6;border:1px solid #f1c56b;border-radius:8px;color:#5c3d00"><b>Your bishop must confirm you by ${esc(when(deadline))}.</b> If you are not confirmed by then, your registration and account will be removed.</p><p style="margin:0 0 18px">${esc(lines[2])}</p><p style="margin:0">Kuriake Castle</p>` });
     }
+    // Office, 12 Dec: their group's deadline (UD Ghana Central, 14 Dec) comes before their week.
+    if (kind === 'groupReminder') {
+      const lines = [`Your registration on Kuriake Castle is still waiting for ${byBishop} to confirm you.`,
+        `Your bishop must confirm you by ${when(deadline)}. If you are not confirmed by then, you will not be in good standing and will be taken off the directory.`,
+        'Please speak to your bishop and ask them to sign in to Kuriake Castle and confirm you. If you named the wrong bishop, sign in and change your bishop on your profile.'];
+      return brandedMail({ from: config.from, to, subject: `Reminder: your bishop must confirm you by ${when(deadline)}`,
+        text: `Dear ${dear},\n\n${lines.join('\n\n')}\n\nKuriake Castle`,
+        html: `<p style="margin:0 0 12px">Dear ${esc(dear)},</p><p style="margin:0 0 12px">${esc(lines[0])}</p><p style="margin:0 0 12px;padding:12px 14px;background:#fff7e6;border:1px solid #f1c56b;border-radius:8px;color:#5c3d00"><b>Your bishop must confirm you by ${esc(when(deadline))}.</b> If you are not confirmed by then, you will not be in good standing and will be taken off the directory.</p><p style="margin:0 0 18px">${esc(lines[2])}</p><p style="margin:0">Kuriake Castle</p>` });
+    }
     // Office, 2 Dec (evening): one week again; every pastor still waiting is told their date.
     if (kind === 'oneweek') {
       const lines = [`Your registration on Kuriake Castle is still waiting for ${byBishop} to confirm you.`,
@@ -281,11 +290,34 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const first = one ? `${pastors[0].name} has registered on Kuriake Castle and is waiting for you to confirm them.` : `These pastors have registered on Kuriake Castle and are waiting for you to confirm them:`;
     const list = one ? [] : pastors.map(p => `${p.name} (by ${longDay(p.deadline)})`);
     const date = one ? `Please confirm them by ${longDay(pastors[0].deadline)}.` : 'Please confirm each pastor by the date shown.';
-    const after = 'Any pastor not confirmed by their date will have their registration and account removed.';
+    const after = 'Any pastor not confirmed by their date will not be in good standing and will be taken off the directory.';
     const how = 'Please sign in to Kuriake Castle and select Confirm Pastor for each pastor under your oversight, or Not My Pastor if they are not.';
     return brandedMail({ from: config.from, to, subject: one ? `Reminder: please confirm ${pastors[0].name} by ${longDay(pastors[0].deadline)}` : `Reminder: ${pastors.length} pastors are waiting for you to confirm them`,
       text: `Dear ${dear},\n\n${first}\n${list.map(l => `- ${l}`).join('\n')}${list.length ? '\n' : ''}\n${date} ${after}\n\n${how}\n\nKuriake Castle`,
       html: `<p style="${p12}">Dear ${esc(dear)},</p><p style="${p12}">${esc(first)}</p>${list.length ? `<ul style="${p12}">${list.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<p style="${box}"><b>${esc(date)}</b> ${esc(after)}</p><p style="margin:0 0 18px">${esc(how)}</p><p style="margin:0">Kuriake Castle</p>` });
+  }
+  // A group or denomination deadline coming up (Settings) is earlier than the usual week
+  // for those in it (office, 12 Dec: UD Ghana Central, 14 Dec): userId → that date (end of day).
+  function groupDates(state) {
+    const out = new Map(), scheduled = deadlineOf(state).scheduled;
+    if (!scheduled.length) return out;
+    const everyone = directoryPeople({ ...state, hidden: [] }, people.filter(p => !p.unclaimed));
+    const byId = new Map(everyone.map(p => [p.id, p]));
+    for (const g of scheduled) {
+      const end = new Date(Date.parse(`${g.date}T23:59:59Z`)).toISOString();
+      const members = deadlineMembers(state, people.filter(p => !p.unclaimed), g);
+      const add = userId => { if (userId && (!out.has(userId) || end < out.get(userId))) out.set(userId, end); };
+      for (const id of members) add(byId.get(id)?.registration?.userId);
+      // A pastor still waiting is not in the directory yet: they belong where their bishop does
+      // (a group), or by their own church (a denomination).
+      const key = v => normalName(v).replace(/^the /, '');
+      for (const r of state.registrations.filter(x => x.year === state.year && x.data?.role === 'pastor' && x.status === 'unclaimed')) {
+        if (g.kind === 'denomination') { if (key(r.data.denomination || r.data.church) === key(g.name)) add(r.userId); continue; }
+        const b = bishopKeyed(state, r.data.bishopId);
+        if ([r.data.bishopId, b?.referenceId, b && `new:${b.id}`].some(id => id && members.has(id))) add(r.userId);
+      }
+    }
+    return out;
   }
   async function noticeConfirm(state, now = Date.now()) {
     let [[row]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [CONFIRM_NOTICE]);
@@ -293,10 +325,12 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const since = Date.parse(row.value);
     const waiting = state.registrations.filter(r => r.year === state.year && r.data?.role === 'pastor' && r.status === 'unclaimed' && !r.manual && !r.testAccount
       && Date.parse(r.submittedAt || r.createdAt || '') < since && Date.parse(claimDeadline(r)) > now);
-    const told = new Set();
+    const told = new Set(), dates = groupDates(state);
+    const dateOf = r => { const g = dates.get(r.userId); return g && g < claimDeadline(r) ? g : claimDeadline(r); };
     for (const r of waiting.filter(r => !r.confirmNoticeAt)) {
       const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [r.userId]);
-      try { if (u?.email) await mailer.sendMail(deadlineMail('reminder', { to: u.email, name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: claimDeadline(r) })); }
+      const group = dates.get(r.userId), early = group && group < claimDeadline(r);
+      try { if (u?.email) await mailer.sendMail(deadlineMail(early ? 'groupReminder' : 'reminder', { to: u.email, name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: early ? group : claimDeadline(r) })); }
       catch (error) { console.error('confirm reminder failed for one pastor:', error?.message || error); continue; }
       await markReminder(r.userId, r.year, 'confirmNoticeAt', now);
       await markReminder(r.userId, r.year, 'claimReminderAt', now); // this email is their reminder too
@@ -313,7 +347,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       const key = bishop?.id || r.data.bishopId;
       if (done.has(key)) continue;
       if (!byBishop.has(key)) byBishop.set(key, { bishop, ref: r.data.bishopId, pastors: [] });
-      byBishop.get(key).pastors.push({ name: `${titleFor(r.data)} ${r.data.name}`.trim(), deadline: claimDeadline(r) });
+      byBishop.get(key).pastors.push({ name: `${titleFor(r.data)} ${r.data.name}`.trim(), deadline: dateOf(r) });
     }
     for (const [key, { bishop, ref, pastors }] of byBishop) {
       const reg = bishop && state.registrations.find(x => x.userId === bishop.id && x.year === state.year);

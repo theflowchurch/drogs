@@ -26,14 +26,18 @@ test('one-time confirm reminders, and weekly details reminders until put right',
         { userId: 'b1', year: y, status: 'confirmed', payment: 'verified', submittedAt: iso(t0 - 5 * day), data: { ...church, role: 'bishop', title: 'Bishop', name: 'Kwame Testbishop', email: 'bishop@example.com' } },
         { userId: 'p1', year: y, status: 'unclaimed', payment: 'verified', submittedAt: iso(t0 - 2 * day), data: { ...church, role: 'pastor', title: 'Pastor', name: 'Ama Testpastor', bishopId: 'b1' } },
         { userId: 'p2', year: y, status: 'confirmed', payment: 'verified', submittedAt: iso(t0 - 9 * day), data: { ...church, denomination: 'NO SUCH CHURCH ANYWHERE', role: 'pastor', title: 'Pastor', name: 'Kofi Testpastor', bishopId: 'b1' } });
+      // A deadline for their denomination in 3 days, before their bishop's week is up.
+      after.deadline = { ...(after.deadline || {}), scheduled: [{ kind: 'denomination', name: 'THE MEGA CHURCH', date: iso(t0 + 3 * day).slice(0, 10), by: 'o' }] };
       await persistState(conn, before, after);
     });
+    const groupDay = new Date(t0 + 3 * day).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
     const mails = [];
     const api = createApi({ pool, config: { admins: [], from: 'a@b.c' }, auth: { actor: async () => null }, mailer: { sendMail: async m => { mails.push(m); return {}; } }, fetcher: async () => ({ ok: false }) });
     await api.sweepDeadlines(t0);
     const to = who => mails.filter(m => String(m.to).includes(who)).map(m => m.subject);
-    assert.equal(to('ama@').length, 1); assert.match(to('ama@')[0], /Reminder: your bishop must confirm you by/);
-    assert.equal(to('bishop@').length, 1); assert.match(to('bishop@')[0], /please confirm Pastor Ama Testpastor by/);
+    assert.equal(to('ama@').length, 1); assert.equal(to('ama@')[0], `Reminder: your bishop must confirm you by ${groupDay}`);
+    assert.match(mails.find(m => String(m.to).includes('ama@')).text, /taken off the directory/);
+    assert.equal(to('bishop@').length, 1); assert.equal(to('bishop@')[0], `Reminder: please confirm Pastor Ama Testpastor by ${groupDay}`);
     assert.match(mails.find(m => String(m.to).includes('bishop@')).text, /Dear Bishop Kwame/);
     assert.deepEqual(to('kofi@'), ['Please check your details on Kuriake Castle']);
     assert.doesNotMatch(mails.find(m => String(m.to).includes('kofi@')).text, /structure/i);
