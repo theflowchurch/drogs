@@ -1367,6 +1367,37 @@ const reminderMs = (r) => (r?.testAccount ? TEST_REMINDER_MS : CLAIM_REMINDER_DA
 // From submitting, or from the day the deadline started for those already waiting then; changing bishop does not restart it.
 const waitingFrom = (r) => Math.max(Date.parse(r?.submittedAt || r?.createdAt || "") || 0, Date.parse(r?.claimWaitFrom || "") || 0) || NaN;
 export const claimDeadline = (r) => { const t = waitingFrom(r); return Number.isFinite(t) ? new Date(t + claimMs(r)).toISOString() : ""; };
+// Office, 12 Dec: when a deadline for everyone (the date registration closes) or for their
+// group or denomination comes before a waiting pastor's week is up, that earlier date is
+// the one they and their bishop are given. Removal still follows the week.
+// userId → { at (end of that day, GMT), name (the group or denomination; '' for everyone) }.
+export function earlierConfirmDates(state, people, now = Date.now()) {
+  const out = new Map();
+  const waiting = (state.registrations || []).filter((r) => r.year === state.year && r.data?.role === "pastor" && r.status === "unclaimed" && claimDeadline(r));
+  if (!waiting.length) return out;
+  const d = deadlineOf(state), end = (date) => new Date(Date.parse(`${date}T23:59:59Z`)).toISOString();
+  const offer = (r, at, name) => { if (at < claimDeadline(r) && Date.parse(at) > now && (!out.has(r.userId) || at < out.get(r.userId).at)) out.set(r.userId, { at, name }); };
+  if (d.date && !d.applied) for (const r of waiting) offer(r, end(d.date), "");
+  if (!d.scheduled.length) return out;
+  const everyone = directoryPeople({ ...state, hidden: [] }, people);
+  const byId = new Map(everyone.map((p) => [p.id, p]));
+  const key = (v) => normalName(v).replace(/^the /, "");
+  for (const g of d.scheduled) {
+    const members = deadlineMembers(state, people, g), at = end(g.date);
+    const inside = new Set([...members].map((id) => byId.get(id)?.registration?.userId).filter(Boolean));
+    for (const r of waiting) {
+      // A pastor still waiting is not in the directory yet: by their bishop (a group), or their own church (a denomination).
+      const b = bishopKeyed(state, r.data.bishopId);
+      const yes = inside.has(r.userId) || (g.kind === "denomination" ? key(r.data.denomination || r.data.church) === key(g.name)
+        : [r.data.bishopId, b?.referenceId, b && `new:${b.id}`].some((id) => id && members.has(id)));
+      if (yes) offer(r, at, g.name);
+    }
+  }
+  return out;
+}
+// The date a waiting pastor must be confirmed by: the earlier one the server attached, else their week.
+export const confirmByOf = (r, now = Date.now()) => r?.confirmBy?.at && r.confirmBy.at < claimDeadline(r) && Date.parse(r.confirmBy.at) > now ? r.confirmBy.at : claimDeadline(r);
+export const confirmEarly = (r, now = Date.now()) => confirmByOf(r, now) !== claimDeadline(r);
 export const claimDaysLeft = (r, now = Date.now()) => { const d = Date.parse(claimDeadline(r)); return Number.isFinite(d) ? Math.max(0, Math.ceil((d - now) / DAY_MS)) : null; };
 // Office, 4 Dec: the pastors waiting for their bishop, counted by the day they are removed
 // if not confirmed, earliest first (GMT days). Those with no deadline come last.

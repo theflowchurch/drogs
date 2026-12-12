@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, deadlineOf, deadlineMembers, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
+import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, earlierConfirmDates, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { verifyWebhook, codeOf, shape } from './email-log.mjs';
@@ -296,28 +296,13 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       text: `Dear ${dear},\n\n${first}\n${list.map(l => `- ${l}`).join('\n')}${list.length ? '\n' : ''}\n${date} ${after}\n\n${how}\n\nKuriake Castle`,
       html: `<p style="${p12}">Dear ${esc(dear)},</p><p style="${p12}">${esc(first)}</p>${list.length ? `<ul style="${p12}">${list.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}<p style="${box}"><b>${esc(date)}</b> ${esc(after)}</p><p style="margin:0 0 18px">${esc(how)}</p><p style="margin:0">Kuriake Castle</p>` });
   }
-  // A group or denomination deadline coming up (Settings) is earlier than the usual week
-  // for those in it (office, 12 Dec: UD Ghana Central, 14 Dec): userId → that date (end of day).
-  function groupDates(state) {
-    const out = new Map(), scheduled = deadlineOf(state).scheduled;
-    if (!scheduled.length) return out;
-    const everyone = directoryPeople({ ...state, hidden: [] }, people.filter(p => !p.unclaimed));
-    const byId = new Map(everyone.map(p => [p.id, p]));
-    for (const g of scheduled) {
-      const end = new Date(Date.parse(`${g.date}T23:59:59Z`)).toISOString();
-      const members = deadlineMembers(state, people.filter(p => !p.unclaimed), g);
-      const add = userId => { if (userId && (!out.has(userId) || end < out.get(userId))) out.set(userId, end); };
-      for (const id of members) add(byId.get(id)?.registration?.userId);
-      // A pastor still waiting is not in the directory yet: they belong where their bishop does
-      // (a group), or by their own church (a denomination).
-      const key = v => normalName(v).replace(/^the /, '');
-      for (const r of state.registrations.filter(x => x.year === state.year && x.data?.role === 'pastor' && x.status === 'unclaimed')) {
-        if (g.kind === 'denomination') { if (key(r.data.denomination || r.data.church) === key(g.name)) add(r.userId); continue; }
-        const b = bishopKeyed(state, r.data.bishopId);
-        if ([r.data.bishopId, b?.referenceId, b && `new:${b.id}`].some(id => id && members.has(id))) add(r.userId);
-      }
-    }
-    return out;
+  // The earlier dates for pastors waiting (a deadline for everyone, their group or their
+  // denomination, office 12 Dec). Worked out again only when something has changed.
+  let earlierCache = { key: '', map: new Map() };
+  function groupDates(state, now = Date.now()) {
+    const key = `${JSON.stringify(state.deadline || null)}|${(state.audit || []).length}|${(state.registrations || []).length}|${Math.floor(now / 3600000)}`;
+    if (earlierCache.key !== key) earlierCache = { key, map: new Map([...earlierConfirmDates(state, people.filter(p => !p.unclaimed), now)].map(([k, v]) => [k, v.at])) };
+    return earlierCache.map;
   }
   async function noticeConfirm(state, now = Date.now()) {
     let [[row]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [CONFIRM_NOTICE]);
@@ -325,7 +310,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const since = Date.parse(row.value);
     const waiting = state.registrations.filter(r => r.year === state.year && r.data?.role === 'pastor' && r.status === 'unclaimed' && !r.manual && !r.testAccount
       && Date.parse(r.submittedAt || r.createdAt || '') < since && Date.parse(claimDeadline(r)) > now);
-    const told = new Set(), dates = groupDates(state);
+    const told = new Set(), dates = groupDates(state, now);
     const dateOf = r => { const g = dates.get(r.userId); return g && g < claimDeadline(r) ? g : claimDeadline(r); };
     for (const r of waiting.filter(r => !r.confirmNoticeAt)) {
       const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [r.userId]);
@@ -527,13 +512,14 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     for (const id of await noticeConfirm(state, now).catch(error => { console.error('confirm reminder failed:', error?.message || error); return new Set(); })) told.add(id);
     await remindDetails(state, now).catch(error => console.error('details reminder failed:', error?.message || error));
     const emailOf = async id => { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]); return u?.email || ''; };
-    const who = r => ({ name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: claimDeadline(r), test: Boolean(r.testAccount) });
+    const early = groupDates(state, now);
+    const who = r => ({ name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: early.get(r.userId) || claimDeadline(r), test: Boolean(r.testAccount) });
     let reminded = 0, removed = 0;
     for (const r of remind) {
       if (told.has(r.userId)) continue; // just told their date
       const to = await emailOf(r.userId);
       let kept = false;
-      try { if (to) kept = Boolean((await mailer.sendMail(deadlineMail('reminder', { to, ...who(r) }), { kind: 'claimReminder', ref: { userId: r.userId, year: r.year } }))?.queued); }
+      try { if (to) kept = Boolean((await mailer.sendMail(deadlineMail(early.has(r.userId) ? 'groupReminder' : 'reminder', { to, ...who(r) }), { kind: 'claimReminder', ref: { userId: r.userId, year: r.year } }))?.queued); }
       catch (error) { console.error('deadline reminder failed:', error?.message || error); continue; }
       // Kept back by the email limit (29 Nov): noted as waiting; marked sent when it goes.
       await markReminder(r.userId, r.year, kept ? 'claimReminderQueuedAt' : 'claimReminderAt', now);
@@ -948,6 +934,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       if (path === '/api/registration/snapshot' && method === 'GET') {
         const state = await transaction(pool, conn => readState(conn));
         const view = visibleState(state, actor, references, people);
+        const early = groupDates(state);
+        if (early.size) view.registrations = view.registrations.map(r => early.has(r.userId) ? { ...r, confirmBy: { at: early.get(r.userId) } } : r);
         if (!actor.office) {
           // Payment evidence is available only to its owner and the office.
           view.registrations = view.registrations.map(r => r.userId === actor.id ? r : { ...r, proof: undefined });

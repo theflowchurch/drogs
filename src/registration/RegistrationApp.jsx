@@ -85,6 +85,8 @@ import {
   claimDeadline,
   deadlineGroups,
   claimDaysLeft,
+  confirmByOf,
+  confirmEarly,
   orderChoicesOf,
   memberWarnings,
   awaitingBishop,
@@ -1998,7 +2000,7 @@ function Participant({
             <MemberWarnings items={memberWarnings(catalogOf(state), current.data, current.data.role === "pastor" ? chosenBishopRecord(state, current.data.bishopId, bishop) : null)} />
             {current.status === "unclaimed" && current.data.role === "pastor" && claimDeadline(current) && (
               <p className="reg-deadline" role="note">
-                <b>Your bishop must confirm you by {claimWhen(current)}</b> ({claimLeft(current)}). Please speak to your bishop and ask them to sign in and confirm you. If you are not confirmed by then, your registration and account will be removed.
+                <b>Your bishop must confirm you by {confirmWhen(current)}</b> ({confirmLeft(current)}). Please speak to your bishop and ask them to sign in and confirm you. {confirmEarly(current) ? "If you are not confirmed by then, you will not be in good standing and will be taken off the directory." : "If you are not confirmed by then, your registration and account will be removed."}
               </p>
             )}
           </div>
@@ -2922,6 +2924,10 @@ function BishopSearch({ choices, value, onPick }) {
 const daysLeft = (n) => n === null ? "" : n <= 0 ? "due today" : n === 1 ? "1 day left" : `${n} days left`;
 // TEST (office, 21 Nov): a test account's bishop has 30 minutes, so the time and minutes are shown.
 const claimWhen = (r) => r.testAccount ? `${new Date(claimDeadline(r)).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} GMT (test)` : longDate(claimDeadline(r).slice(0, 10));
+// Office, 12 Dec: the date a pastor must be confirmed by (an earlier deadline for everyone,
+// their group or denomination, when there is one); removal still follows the week.
+const confirmWhen = (r) => confirmEarly(r) ? longDate(confirmByOf(r).slice(0, 10)) : claimWhen(r);
+const confirmLeft = (r) => confirmEarly(r) ? daysLeft(Math.max(0, Math.ceil((Date.parse(confirmByOf(r)) - Date.now()) / 86400000))) : claimLeft(r);
 const claimLeft = (r) => { if (!r.testAccount) return daysLeft(claimDaysLeft(r)); const m = Math.max(0, Math.ceil((Date.parse(claimDeadline(r)) - Date.now()) / 60000)); return m === 1 ? "1 minute left" : `${m} minutes left`; };
 // An Archbishop's new bishops to confirm (office, 22 Nov).
 function NewBishopsTodo({ state, actor, perform }) {
@@ -2945,10 +2951,10 @@ function BishopTodo({ state, actor, perform }) {
   if (!waiting.length) return <><TransfersTodo state={state} actor={actor} perform={perform} /><NewBishopsTodo state={state} actor={actor} perform={perform} /></>;
   return <><TransfersTodo state={state} actor={actor} perform={perform} /><NewBishopsTodo state={state} actor={actor} perform={perform} /><section className="reg-card reg-todo" aria-labelledby="todo-bishop">
     <h2 id="todo-bishop">To do <b className="reg-todo-count">{waiting.length}</b></h2>
-    <p>{waiting.length === 1 ? "A pastor has" : `${waiting.length} pastors have`} registered and named you as their bishop. Confirm each one who is under you. You have one week from when each pastor signed up; the date is shown under each name. Anyone not confirmed by then is removed.</p>
+    <p>{waiting.length === 1 ? "A pastor has" : `${waiting.length} pastors have`} registered and named you as their bishop. Confirm each one who is under you by the date shown under their name. Anyone not confirmed by then is not in good standing.</p>
     <ul className="reg-todo-list">{waiting.map((r) => <li key={r.userId}>
       <Portrait person={{ photo: r.data.photo, name: r.data.name }} className="reg-todo-photo" />
-      <span><b>{titleFor(r.data)} {r.data.name}</b><small>{[r.data.denomination || r.data.church, [r.data.city, r.data.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</small>{r.submittedAt && <small>Registered {shortDateTime(r.submittedAt)}</small>}{claimDeadline(r) && <small className="reg-todo-deadline">Confirm by {claimWhen(r)} · {claimLeft(r)}</small>}</span>
+      <span><b>{titleFor(r.data)} {r.data.name}</b><small>{[r.data.denomination || r.data.church, [r.data.city, r.data.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")}</small>{r.submittedAt && <small>Registered {shortDateTime(r.submittedAt)}</small>}{claimDeadline(r) && <small className="reg-todo-deadline">Confirm by {confirmWhen(r)} · {confirmLeft(r)}</small>}</span>
       <span className="reg-todo-actions">
         <button type="button" className="reg-primary" onClick={() => perform("claim", { userId: r.userId }, `${r.data.name} is confirmed under you.`)}>Confirm</button>
         <button type="button" className="reg-text danger" onClick={() => { if (confirm(`${r.data.name} is not your pastor? The office will find their bishop.`)) perform("declinePastor", { userId: r.userId }, "Sent back to the office."); }}>Not my pastor</button>
