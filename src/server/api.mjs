@@ -551,7 +551,19 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     return n;
   }
   handle.applyDue = applyDue;
-  handle.sweepDeadlines = sweepDeadlines;
+  // Office, 12 Dec: the live site runs several copies of itself, and each one ran this every
+  // minute, so a once-only email went out up to four times. Now only the copy holding the
+  // database lock runs it; the others skip that minute.
+  handle.sweepDeadlines = async (now = Date.now()) => {
+    if (typeof pool.getConnection !== 'function') return sweepDeadlines(now);
+    const conn = await pool.getConnection();
+    try {
+      const [[row]] = await conn.query("SELECT GET_LOCK(CONCAT(DATABASE(), '.kc_deadline_sweep'), 0) AS got");
+      if (Number(row?.got) !== 1) return { skipped: true };
+      try { return await sweepDeadlines(now); }
+      finally { await conn.query("SELECT RELEASE_LOCK(CONCAT(DATABASE(), '.kc_deadline_sweep'))").catch(() => {}); }
+    } finally { conn.release(); }
+  };
   handle.autoPhotos = autoPhoto;
   handle.deadlineMail = deadlineMail;
 

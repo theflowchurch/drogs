@@ -57,3 +57,33 @@ test('one-time confirm reminders, and weekly details reminders until put right',
     assert.deepEqual(to('kofi@'), []);
   } finally { await pool.end(); await root.query(`DROP DATABASE ${db}`); await root.end(); }
 });
+
+test('several copies of the site sweeping at the same moment send each email once', { skip: !port && 'no test database' }, async () => {
+  const mysql = (await import('mysql2/promise')).default;
+  const { migrate, transaction, readState, persistState } = await import('../../src/server/database.mjs');
+  const { createApi } = await import('../../src/server/api.mjs');
+  const o = { host: '127.0.0.1', port: Number(port), user: process.env.TEST_MYSQL_USER || 'root', password: process.env.TEST_MYSQL_PASSWORD || '' };
+  const db = `kc_lock_${Date.now()}`, root = await mysql.createConnection(o);
+  await root.query(`CREATE DATABASE ${db}`);
+  const pools = [0, 1, 2, 3].map(() => mysql.createPool({ ...o, database: db, connectionLimit: 3 }));
+  try {
+    await migrate(pools[0]);
+    await pools[0].execute('INSERT INTO dr_config (name,value,updated_at) VALUES (?,?,?)', ['NOTICE_ONE_WEEK_2026_12_02', '2026-12-02T20:00:00.000Z', 0]);
+    for (const [id, email] of [['b1', 'bishop@example.com'], ['p1', 'ama@example.com']]) await pools[0].execute('INSERT INTO dr_users (id,email) VALUES (?,?)', [id, email]);
+    const t0 = Date.now(), day = 86400000, iso = t => new Date(t).toISOString();
+    const church = { organization: 'United Denominations', denomination: 'THE MEGA CHURCH', country: 'Ghana', city: 'Accra' };
+    await transaction(pools[0], async conn => {
+      const before = await readState(conn, true), after = structuredClone(before), y = after.year;
+      after.profiles.push({ id: 'b1', role: 'bishop', name: 'Kwame Testbishop', email: 'bishop@example.com', bishopApproved: true }, { id: 'p1', role: 'pastor', name: 'Ama Testpastor' });
+      after.registrations.push({ userId: 'b1', year: y, status: 'confirmed', payment: 'verified', submittedAt: iso(t0 - 5 * day), data: { ...church, role: 'bishop', title: 'Bishop', name: 'Kwame Testbishop', email: 'bishop@example.com' } },
+        { userId: 'p1', year: y, status: 'unclaimed', payment: 'verified', submittedAt: iso(t0 - 2 * day), data: { ...church, role: 'pastor', title: 'Pastor', name: 'Ama Testpastor', bishopId: 'b1' } });
+      await persistState(conn, before, after);
+    });
+    const mails = [];
+    const apis = pools.map(pool => createApi({ pool, config: { admins: [], from: 'a@b.c' }, auth: { actor: async () => null }, mailer: { sendMail: async m => { mails.push(m); await new Promise(r => setTimeout(r, 20)); return {}; } }, fetcher: async () => ({ ok: false }) }));
+    await Promise.all(apis.map(api => api.sweepDeadlines(t0)));
+    await Promise.all(apis.map(api => api.sweepDeadlines(t0 + 60000)));
+    assert.equal(mails.filter(m => String(m.to).includes('ama@')).length, 1);
+    assert.equal(mails.filter(m => String(m.to).includes('bishop@')).length, 1);
+  } finally { for (const p of pools) await p.end(); await root.query(`DROP DATABASE ${db}`); await root.end(); }
+});
