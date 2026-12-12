@@ -250,6 +250,20 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
     if (due.length) console.log(`Automatic photos: ${results.join(', ')}`);
     return { due: due.length, results };
   }
+  // Office, 12 Dec: photos the site gave up on (a Gemini key that did not work) get three
+  // fresh tries once a working key is saved. Photos edited, checked or noted are left alone.
+  async function retryFailed() {
+    let count = 0;
+    await transaction(pool, async (conn) => {
+      const before = await readState(conn, true), after = structuredClone(before);
+      for (const r of after.registrations) if (r.year === after.year && !r.autoPhoto && (r.autoPhotoFailed || r.autoPhotoError)) {
+        Object.assign(r, { autoPhotoTries: 0, autoPhotoFailed: false, autoPhotoError: '' });
+        count++;
+      }
+      if (count) await persistState(conn, before, after);
+    });
+    return count;
+  }
   let timer = null;
-  return { process, sweep, queue: () => { clearTimeout(timer); timer = setTimeout(() => sweep().catch((e) => logger.error('Automatic photos failed:', e?.message || e)), 1500); } };
+  return { process, sweep, retryFailed, queue: () => { clearTimeout(timer); timer = setTimeout(() => sweep().catch((e) => logger.error('Automatic photos failed:', e?.message || e)), 1500); } };
 }

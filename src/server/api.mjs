@@ -536,6 +536,18 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     console.log(`Receipt re-check: ${checked} checked, ${confirmed} confirmed`);
     return { checked, confirmed };
   }
+  // Office, 12 Dec: a new Gemini key was saved before the site knew to try again; once,
+  // every photo it gave up on with the old key is tried again.
+  const RETRY_PHOTOS = 'RETRY_PHOTOS_2026_12_12';
+  async function retryPhotosOnce() {
+    await applySettings(config, pool).catch(() => {});
+    if (!config.photoKey) return;
+    const [claim] = await pool.execute('INSERT IGNORE INTO dr_config (name,value,updated_at) VALUES (?,?,?)', [RETRY_PHOTOS, new Date().toISOString(), Date.now()]);
+    if (!claim.affectedRows) return;
+    const count = await autoPhoto.retryFailed();
+    console.log(`Photos tried again with the new Gemini key: ${count}`);
+    if (count) autoPhoto.queue();
+  }
   async function sweepDeadlines(now = Date.now()) {
     await sweepPaystack(now).catch(error => console.error('Paystack check failed:', error?.message || error));
     await recheckReceipts().catch(error => console.error('receipt re-check failed:', error?.message || error));
@@ -545,6 +557,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const told = await noticeTwoWeeks(state, now).catch(error => { console.error('one-week notice failed:', error?.message || error); return new Set(); });
     for (const id of await noticeConfirm(state, now).catch(error => { console.error('confirm reminder failed:', error?.message || error); return new Set(); })) told.add(id);
     await remindDetails(state, now).catch(error => console.error('details reminder failed:', error?.message || error));
+    await retryPhotosOnce().catch(error => console.error('photo retry failed:', error?.message || error));
     const emailOf = async id => { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]); return u?.email || ''; };
     const early = groupDates(state, now);
     const who = r => ({ name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: early.get(r.userId) || claimDeadline(r), test: Boolean(r.testAccount) });
@@ -882,7 +895,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const values = (await jsonBody(request)).values;
         await writeSettings(pool, values, actor, config);
         await applySettings(config, pool);
-        if (values?.GEMINI_API_KEY?.trim()) autoPhoto.queue(); // a new Gemini key: photos waiting are edited straight away
+        // A new Gemini key: photos waiting, and those given up on before, are edited straight away.
+        if (values?.GEMINI_API_KEY?.trim()) { await autoPhoto.retryFailed().catch(error => console.error('photo retry failed:', error?.message || error)); autoPhoto.queue(); }
         return json({ settings: describeSettings(await readSettings(pool)), admins: officeMembers(config) });
       }
       if (path === '/api/registration/settings/email-test' && method === 'POST') {
@@ -910,7 +924,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         if (/^sk-/.test(key)) throw new HttpError(400, 'That is an OpenAI key. Photos now use Gemini only: paste a Gemini key from Google AI Studio.');
         try { await testGeminiKey({ fetcher, key }); }
         catch (error) { throw new HttpError(400, `${service} refused${typed ? ' the key you pasted' : ' the saved key'}: ${String(error?.message || error).replace(/^Gemini \d+: /, '').slice(0, 300)} · Photos so far: ${counts.edited} edited, ${counts.failed} failed${counts.lastError ? ` (last problem: ${counts.lastError})` : ''}.`); }
-        if (!typed) autoPhoto.queue();
+        if (!typed) { await autoPhoto.retryFailed().catch(() => 0); autoPhoto.queue(); } // the saved key works: anything given up on is tried again
         return json({ ok: true, service, unsaved: Boolean(typed), ...counts });
       }
       if (path === '/api/registration/settings/telegram-test' && method === 'POST') {
