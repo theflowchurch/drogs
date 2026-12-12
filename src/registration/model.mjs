@@ -1255,9 +1255,19 @@ function overseerName(state, byId, d) {
   return canonicalBishopName((b?.referenceId && byId.get(b.referenceId)?.name) || byId.get(d.bishopId)?.name || b?.name || d.bishopName || "");
 }
 export function bishopKeyed(state, key) {
-  return state.profiles.find(
-    (p) => (p.referenceId || p.id) === key && submittedBishop(state, p),
-  );
+  // Office, 12 Dec: a bishop is found by his record on our list or by his account, so a
+  // pastor confirmed before the bishop's record was linked still points at him.
+  if (!key) return undefined;
+  return state.profiles.find((p) => (p.referenceId || p.id) === key && submittedBishop(state, p))
+    || state.profiles.find((p) => (p.id === key || p.referenceId === key) && submittedBishop(state, p));
+}
+// Whether two bishop keys mean the same bishop (his record or his account).
+export function sameBishop(state, a, b) {
+  if (!a || !b) return a === b;
+  if (a === b) return true;
+  const of = (k) => state.profiles.find((p) => p.id === k || p.referenceId === k);
+  const pa = of(a), pb = of(b);
+  return Boolean(pa && pb && pa.id === pb.id);
 }
 // What is waiting for someone (17 Nov). A bishop: pastors who named them and
 // wait to be confirmed. The office: pastors no bishop has confirmed yet, bishops
@@ -1633,7 +1643,11 @@ function reconcile(state) {
       const owner = bishopKeyed(state, r.data.bishopId);
       state.rosters.push({ id: crypto.randomUUID(), bishopId: owner.id, year: r.year, name: r.data.name, dob: r.data.dob, email: r.data.email, phone: r.data.phone, status: "active", pastorId: r.userId, confirmedBy: "system", confirmedAt: new Date().toISOString(), createdAt: new Date().toISOString() });
     }
-    else r.status = "unclaimed";
+    else {
+      // Office, 12 Dec: someone confirmed before gets a full week again, never removed at once.
+      if (r.status === "confirmed") r.claimWaitFrom = new Date().toISOString();
+      r.status = "unclaimed";
+    }
   }
 }
 export function parseRoster(text) {
@@ -1825,11 +1839,13 @@ export function applyAction(
     // Office, 27 Nov: members may correct their gender and date of birth; the name stays as registered.
     const data = validateProfile({ ...r.data, ...payload, role: r.data.role, dob: payload.dob || r.data.dob, gender: payload.gender || r.data.gender, firstName: r.data.firstName, lastName: r.data.lastName }, actor.email, { catalog });
     if (!data.photoConfirmed) throw Error("Confirm your photo before saving.");
-    const newBishop = data.role === "pastor" && data.bishopId && data.bishopId !== r.data.bishopId;
+    // Office, 12 Dec: the same bishop saved again (by his record or his account) is not a new bishop.
+    const newBishop = data.role === "pastor" && data.bishopId && !sameBishop(state, data.bishopId, r.data.bishopId);
     if (newBishop) {
       for (const row of state.rosters) if (row.pastorId === r.userId) row.pastorId = null;
       r.holdMatch = false;
-      if (r.status === "confirmed") r.status = "unclaimed"; // a new bishop confirms them afresh
+      // A new bishop confirms them afresh, and has a full week to do it (12 Dec).
+      if (r.status === "confirmed") { r.status = "unclaimed"; r.claimWaitFrom = now; }
     }
     if (payload.photo && payload.photo !== r.data.photo && r.status === "confirmed") r.photoChangedAt = now; // the office re-checks a new photo on an approved person
     checkBlocked(state, r, profile, data);
