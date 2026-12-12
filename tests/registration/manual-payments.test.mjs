@@ -38,3 +38,13 @@ test('bank receipts can be submitted on a draft and remain pending until office 
   const momo = applyAction(state, actor, 'payment', { proof: 'own/receipt/momo.webp', transactionId: 'MOMO-5678', method: 'momo', nonrefundable: true });
   assert.equal(momo.registrations[0].paymentMethod, 'momo');
 });
+
+test('Mobile Money wording ("You have sent GHS … to …") counts as a receipt and can be confirmed automatically', async () => {
+  const { checkReceipt } = await import('../../src/registration/receipt-auto.mjs');
+  const text = 'You have sent GHS 242.00 to KURIAKE CASTLE LBG. Fee: GHS 2.42. Tax: GHS 0.00. Message kC-2027-5B5C7A Your Balance is GHS 7.24. # for next';
+  assert.equal(classifyReceipt({ text, confidence: 80 }).verdict, 'receipt');
+  assert.equal(classifyReceipt({ text: 'Payment sent: 1,200.00 NGN to Kuriake', confidence: 70 }).verdict, 'receipt');
+  assert.ok(checkReceipt({ text, transactionId: '73829104552', usd: 20, ratesThen: { GHS: 11 } }).ok);
+  // An ordinary text with no money in it is still not a receipt.
+  assert.notEqual(classifyReceipt({ text: 'Our church Sunday programme welcomes everyone to worship with us this week', confidence: 90 }).verdict, 'receipt');
+});

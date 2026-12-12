@@ -3,14 +3,18 @@ import { createWorker } from 'tesseract.js';
 import eng from '@tesseract.js-data/eng';
 import { receiptScore, assessReceipt, SAMPLE_WIDTH } from '../registration/receipt-check.mjs';
 import { HttpError } from './auth.mjs';
+import { receiptAmounts } from '../registration/receipt-auto.mjs';
 
 const rejection = 'This does not look like a payment receipt. Please upload a clear screenshot or photo of the actual transfer confirmation showing the amount, date and transaction reference.';
 export function classifyReceipt({ text = '', confidence = 0, visual, photoLike = false, blank = false }) {
   const words = text.trim().split(/\s+/).filter(Boolean);
-  const payment = /\b(receipt|payment|paid|transfer(?:red)?|transaction|remittance|deposit|successful|success|reference|beneficiary|recipient|ecobank|worldremit|remitly|sendwave|taptap|paiement|transfert|re[çc]u|montant|betrag|[üu]berweisung|recibo|pago|bonifico)\b/i.test(text);
+  const payment = /\b(receipt|payment|paid|transfer(?:red)?|transaction|remittance|deposit|successful|success|reference|beneficiary|recipient|ecobank|worldremit|remitly|sendwave|taptap|paiement|transfert|re[çc]u|montant|betrag|[üu]berweisung|recibo|pago|bonifico|sent|send|sending|received|receive|credited|debited|withdrawn|fee|charges?|balance|momo|mobile money|wallet|cash ?out|txn|trans(?:action)? ?id|confirmed|approved|completed|kuriake)\b/i.test(text);
   const numbers = /\d/.test(text);
   const money = /(?:GHS|GHC|USD|EUR|GBP|CAD|AUD|NGN|ZAR|KES|CHF|INR|RUB|JPY|BRL|amount|total|montant|betrag|[$€£₵₹₽₦¥]|\d[.,]\d{2})/i.test(text);
-  if (payment && (numbers || money)) return { verdict: 'receipt', reason: 'Receipt details detected. The office will verify the payment received.' };
+  // Office, 12 Dec: wording differs (Mobile Money says "You have sent GHS 242.00 to …"),
+  // so any message that shows money being sent counts: a payment word with a number, or
+  // simply an amount with a currency. The amount and transaction number still decide.
+  if ((payment && (numbers || money)) || receiptAmounts(text).length) return { verdict: 'receipt', reason: 'Receipt details detected. The office will verify the payment received.' };
   if (blank || (photoLike && !payment && !money && words.length < 4) || (visual?.verdict === 'photograph' && !payment && !money) || (words.length >= 10 && confidence >= 55 && !payment && !money))
     return { verdict: 'not_receipt', reason: rejection };
   return { verdict: 'unclear', reason: 'Some receipt details could not be read automatically. The office will review the uploaded proof manually.' };
