@@ -4527,3 +4527,7 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-removed-details dd { margin: 0; }
 .reg-removed-back { opacity: .6; }
 .reg-removed-done { color: #2e7d32; font-weight: 600; }
+.reg-removed-file { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; }
+.reg-removed-file > label { cursor: pointer; }
+.reg-removed-file > span { font-size: .88rem; color: #6b6b6b; flex: 1 1 240px; }
+.reg-removed-added { color: #2e7d32; font-weight: 600; margin: 0 0 12px; }

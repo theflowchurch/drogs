@@ -2,7 +2,7 @@ import { denominationSite, churchHref } from '../registration/denomination-sites
 import { fellowshipByPath } from '../registration/fellowship.mjs';
 import { readBody, jsonBody } from './api-body.mjs';
 import { createManagementApi } from './management-api.mjs';
-import { readAccounts, readLogins, removeAccounts, changeAccountEmail, readArchive, restoreArchived } from './accounts.mjs';
+import { readAccounts, readLogins, removeAccounts, changeAccountEmail, readArchive, restoreArchived, importArchive } from './accounts.mjs';
 import { createKeyService } from './api-keys.mjs';
 import { createSupport } from './support.mjs';
 import { applySettings, bootstrapSettings, describeSettings, officeMembers, readSettings, writeSettings } from './settings.mjs';
@@ -855,6 +855,10 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       if (path === '/api/registration/accounts/removed' && method === 'GET') {
         if (!actor.office) throw new HttpError(403, 'Office access required.');
         return json(await readArchive(pool, url));
+      }
+      if (path === '/api/registration/accounts/removed/import' && method === 'POST') {
+        if (!actor.office) throw new HttpError(403, 'Office access required.');
+        return json(await importArchive(pool, actor, await jsonBody(request)));
       }
       if (path === '/api/registration/accounts/bring-back' && method === 'POST') {
         if (!actor.office) throw new HttpError(403, 'Office access required.');

@@ -75,6 +75,35 @@ export async function readArchive(pool, url) {
       profile: parse(saved.dr_profiles?.[0]?.data) || null, registrations, signedUpAt: Number(saved.dr_account_activity?.[0]?.signed_up_at) || null };
   }) };
 }
+// Office, 12 Dec: people removed before copies were kept can be added to Removed accounts
+// from a file made from a database backup. Nothing goes on the site until Bring back is pressed.
+export async function importArchive(pool, actor, body, now = Date.now()) {
+  if (body?.kind !== 'kuriake-removed-accounts' || !Array.isArray(body.accounts) || !body.accounts.length || body.accounts.length > 100) throw new HttpError(400, 'This is not a removed-accounts file.');
+  const from = String(body.from || 'a backup').replace(/[^\w ,.()-]/g, '').slice(0, 80);
+  const tables = new Map(KEPT);
+  let added = 0, already = 0, onSite = 0;
+  for (const a of body.accounts) {
+    const id = a?.userId, saved = a?.saved;
+    if (typeof id !== 'string' || !/^[\w-]{1,36}$/.test(id) || !saved || typeof saved !== 'object' || Array.isArray(saved)) throw new HttpError(400, 'This file is damaged.');
+    for (const [key, rows] of Object.entries(saved)) {
+      if (!Array.isArray(rows)) throw new HttpError(400, 'This file is damaged.');
+      if (key === 'pastorOf') { if (!rows.every(r => typeof r === 'string' && r.length <= 64)) throw new HttpError(400, 'This file is damaged.'); continue; }
+      const column = tables.get(key);
+      if (!column || rows.some(r => !r || typeof r !== 'object' || r[column] !== id)) throw new HttpError(400, 'This file is damaged.');
+    }
+    if (!saved.dr_users?.[0]?.email) throw new HttpError(400, 'This file is damaged.');
+    const [[live]] = await pool.execute('SELECT id FROM dr_users WHERE id=?', [id]);
+    if (live) { onSite++; continue; }
+    const [[copy]] = await pool.execute('SELECT id FROM dr_archive WHERE user_id=? AND restored_at IS NULL', [id]);
+    if (copy) { already++; continue; }
+    const profile = parse(saved.dr_profiles?.[0]?.data) || {};
+    const latest = (saved.dr_registrations || []).map(r => parse(r.data)).sort((x, y) => (y?.year || 0) - (x?.year || 0))[0];
+    await pool.execute('INSERT INTO dr_archive (user_id,email,name,role,removed_at,reason,removed_by,saved) VALUES (?,?,?,?,?,?,?,?)',
+      [id, String(saved.dr_users[0].email).slice(0, 320), String(latest?.data?.name || profile.name || '').slice(0, 200), String(profile.role || latest?.data?.role || '').slice(0, 40), now, `Added from ${from}`.slice(0, 200), String(actor.email || '').slice(0, 320), JSON.stringify(saved)]);
+    added++;
+  }
+  return { added, already, onSite };
+}
 // Bring a removed account back: every saved row goes back as it was. A registration that
 // was waiting for a bishop gets a fresh week from today, so the deadline does not take it again.
 export async function restoreArchived(pool, actor, body, now = Date.now()) {

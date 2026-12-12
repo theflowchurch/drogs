@@ -242,6 +242,7 @@ export const removeAccounts = (body) => server('accounts/remove', body);
 // Removed accounts are kept (office, 12 Dec) and can be brought back.
 export const removedAccounts = (search = '') => server(`accounts/removed?search=${encodeURIComponent(search)}`);
 export const bringBack = (id) => server('accounts/bring-back', { id });
+export const importRemoved = (file) => server('accounts/removed/import', file);
 // Sign-in email changes (17 Nov): the office directly; a member with a code sent to the new address.
 export const officeChangeEmail = (user, email) => server('accounts/email', { user, email });
 export const requestEmailChange = (email, password) => server('account/email-request', { email, password });

@@ -76,10 +76,19 @@ function RemovedAccounts({ run }) {
   useEffect(() => { load(''); }, []);
   useEffect(() => { const t = setTimeout(() => list && load(search), 300); return () => clearTimeout(t); }, [search]);
   const back = person => run(async () => { await api.bringBack(person.id); setAsking(''); await load(); }, `${person.name || person.email} has been brought back.`);
+  const [added, setAdded] = useState('');
+  const addFile = file => run(async () => {
+    setAdded('');
+    let data; try { data = JSON.parse(await file.text()); } catch { throw Error('This is not a removed-accounts file.'); }
+    const r = await api.importRemoved(data); setSearch(''); await load('');
+    setAdded([r.added && `${r.added} added to the list below`, r.already && `${r.already} already on the list`, r.onSite && `${r.onSite} already on the site`].filter(Boolean).join(' · ') || 'No one new in that file.');
+  });
   const waiting = list ? list.filter(p => !p.restoredAt).length : 0;
   return <section className="reg-card reg-removed" aria-label="Removed accounts">
     <div className="reg-account-toolbar"><div><h2>Removed accounts</h2><p>{list ? `${waiting} removed${list.length > waiting ? ` · ${list.length - waiting} brought back` : ''}` : 'Loading…'}</p></div><button className="reg-text" onClick={() => load()}>Refresh</button></div>
     <p className="reg-account-note">Nothing is fully deleted. When an account or registration is removed — by the office, or because a bishop did not confirm in time — a copy of all their details is kept here. Press <strong>Bring back</strong> to put it back on the site as it was.</p>
+    <div className="reg-removed-file"><label className="reg-secondary">Add from a backup file<input type="file" accept=".json,application/json" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) addFile(f); }} /></label><span>For people removed before copies were kept. They are added to this list; press <strong>Bring back</strong> for each one.</span></div>
+    {added && <p className="reg-removed-added" role="status">{added}</p>}
     <label className="reg-field">Find someone<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name or email address" maxLength={254} autoComplete="off" /></label>
     {list && !list.length && <p>{search ? 'No one found.' : 'No one has been removed since this was set up.'}</p>}
     {list && list.length > 0 && <div className="reg-account-table"><table><thead><tr><th>Person</th><th>Removed</th><th>Registration</th><th></th></tr></thead><tbody>{list.map(p => {
