@@ -81,7 +81,7 @@ export async function importArchive(pool, actor, body, now = Date.now()) {
   if (body?.kind !== 'kuriake-removed-accounts' || !Array.isArray(body.accounts) || !body.accounts.length || body.accounts.length > 100) throw new HttpError(400, 'This is not a removed-accounts file.');
   const from = String(body.from || 'a backup').replace(/[^\w ,.()-]/g, '').slice(0, 80);
   const tables = new Map(KEPT);
-  let added = 0, already = 0, onSite = 0;
+  let added = 0, already = 0, onSite = 0, waiting = 0;
   for (const a of body.accounts) {
     const id = a?.userId, saved = a?.saved;
     if (typeof id !== 'string' || !/^[\w-]{1,36}$/.test(id) || !saved || typeof saved !== 'object' || Array.isArray(saved)) throw new HttpError(400, 'This file is damaged.');
@@ -98,11 +98,13 @@ export async function importArchive(pool, actor, body, now = Date.now()) {
     if (copy) { already++; continue; }
     const profile = parse(saved.dr_profiles?.[0]?.data) || {};
     const latest = (saved.dr_registrations || []).map(r => parse(r.data)).sort((x, y) => (y?.year || 0) - (x?.year || 0))[0];
-    await pool.execute('INSERT INTO dr_archive (user_id,email,name,role,removed_at,reason,removed_by,saved) VALUES (?,?,?,?,?,?,?,?)',
-      [id, String(saved.dr_users[0].email).slice(0, 320), String(latest?.data?.name || profile.name || '').slice(0, 200), String(profile.role || latest?.data?.role || '').slice(0, 40), now, `Added from ${from}`.slice(0, 200), String(actor.email || '').slice(0, 320), JSON.stringify(saved)]);
-    added++;
+    // Office, 12 Dec: they come back on their own accounts, but their bishop must confirm them again.
+    const [made] = await pool.execute('INSERT INTO dr_archive (user_id,email,name,role,removed_at,reason,removed_by,saved) VALUES (?,?,?,?,?,?,?,?)',
+      [id, String(saved.dr_users[0].email).slice(0, 320), String(latest?.data?.name || profile.name || '').slice(0, 200), String(profile.role || latest?.data?.role || '').slice(0, 40), now, `Added from ${from}`.slice(0, 200), String(actor.email || '').slice(0, 320), JSON.stringify({ ...saved, reconfirm: true })]);
+    try { await restoreArchived(pool, actor, { id: String(made.insertId) }, now); added++; }
+    catch (error) { if (!(error instanceof HttpError)) throw error; waiting++; }
   }
-  return { added, already, onSite };
+  return { added, already, onSite, waiting };
 }
 // Bring a removed account back: every saved row goes back as it was. A registration that
 // was waiting for a bishop gets a fresh week from today, so the deadline does not take it again.
@@ -129,6 +131,8 @@ export async function restoreArchived(pool, actor, body, now = Date.now()) {
     const r = { ...original };
     if (table === 'dr_registrations') {
       const data = parse(r.data);
+      // From a backup (12 Dec): their bishop confirms them again, with a fresh week, as when the office sets someone back to waiting.
+      if (saved.reconfirm && data?.data?.role === 'pastor' && data.status === 'confirmed') { data.status = 'unclaimed'; data.holdMatch = true; }
       if (data?.status === 'unclaimed') { data.claimWaitFrom = new Date(now).toISOString(); delete data.claimReminderAt; delete data.claimReminderQueuedAt; }
       r.data = data;
     }
@@ -136,7 +140,7 @@ export async function restoreArchived(pool, actor, body, now = Date.now()) {
     const values = columns.map(c => r[c] !== null && typeof r[c] === 'object' ? JSON.stringify(r[c]) : r[c]);
     await pool.execute(`INSERT IGNORE INTO ${table} (${columns.map(c => '`' + c + '`').join(',')}) VALUES (${columns.map(() => '?').join(',')})`, values);
   }
-  for (const rosterId of saved.pastorOf || []) await pool.execute("UPDATE dr_rosters SET data=JSON_SET(data,'$.pastorId',?) WHERE id=? AND JSON_EXTRACT(data,'$.pastorId') IS NULL", [row.user_id, rosterId]);
+  if (!saved.reconfirm) for (const rosterId of saved.pastorOf || []) await pool.execute("UPDATE dr_rosters SET data=JSON_SET(data,'$.pastorId',?) WHERE id=? AND JSON_EXTRACT(data,'$.pastorId') IS NULL", [row.user_id, rosterId]);
   await pool.execute('UPDATE dr_archive SET restored_at=?, restored_by=? WHERE id=?', [now, String(actor.email || '').slice(0, 320), id]);
   return { restored: 1, name: row.name, email: row.email };
 }

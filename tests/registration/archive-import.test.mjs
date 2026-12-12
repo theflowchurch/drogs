@@ -26,21 +26,27 @@ test('removed accounts can be added from a backup file and brought back', { skip
     const file = { kind: 'kuriake-removed-accounts', from: 'the backup of 10 December 2026', accounts: [{ userId: 'p1', saved: saved('p1') }, { userId: 'p2', saved: saved('p2') }, { userId: 'p3', saved: saved('p3') }] };
     const office = { email: 'office@example.com' };
 
-    // p3 is still on the site, so is not added; the others are listed, not yet on the site.
-    assert.deepEqual(await importArchive(pool, office, file, 5), { added: 2, already: 0, onSite: 1 });
-    assert.equal((await pool.query('SELECT COUNT(*) n FROM dr_users'))[0][0].n, 1);
+    // p3 is still on the site, so is left alone. p1 and p2 go straight back on their own accounts.
+    await pool.execute('INSERT INTO dr_users VALUES (?,?)', ['other', 'p2@example.com']); // p2's email has since been used
+    assert.deepEqual(await importArchive(pool, office, file, Date.parse('2026-12-12T10:00:00Z')), { added: 1, already: 0, onSite: 1, waiting: 1 });
     const list = (await readArchive(pool, new URL('http://x/'))).data;
     assert.deepEqual(list.map(p => p.name).sort(), ['Pastor p1', 'Pastor p2']);
     assert.equal(list[0].reason, 'Added from the backup of 10 December 2026'); assert.equal(list[0].removedBy, 'office@example.com');
-    // The same file again adds no one twice.
-    assert.deepEqual(await importArchive(pool, office, file), { added: 0, already: 2, onSite: 1 });
-
-    const p1 = list.find(p => p.name === 'Pastor p1');
-    await restoreArchived(pool, office, { id: p1.id }, Date.parse('2026-12-12T10:00:00Z'));
+    assert.ok(list.find(p => p.name === 'Pastor p1').restoredAt); assert.equal(list.find(p => p.name === 'Pastor p2').restoredAt, null);
+    const read = v => typeof v === 'string' ? JSON.parse(v) : v;
+    assert.equal((await pool.query('SELECT password_hash FROM dr_passwords WHERE user_id="p1"'))[0][0].password_hash, 'hash', 'their own account and password');
     const [[reg]] = await pool.query('SELECT data FROM dr_registrations WHERE user_id="p1"');
-    assert.equal((typeof reg.data === "string" ? JSON.parse(reg.data) : reg.data).status, 'confirmed', 'confirmed and paid as they were');
+    const r = read(reg.data);
+    assert.equal(r.status, 'unclaimed', 'their bishop confirms them again'); assert.equal(r.holdMatch, true); assert.equal(r.payment, 'verified');
+    assert.equal(r.claimWaitFrom, '2026-12-12T10:00:00.000Z', 'with a fresh week');
     const [[roster]] = await pool.query('SELECT data FROM dr_rosters WHERE id="r1"');
-    assert.equal((typeof roster.data === "string" ? JSON.parse(roster.data) : roster.data).pastorId, 'p1', 'linked to the bishop again');
+    assert.equal(read(roster.data).pastorId, undefined, 'not linked until the bishop confirms');
+    // The same file again brings no one back twice.
+    assert.deepEqual(await importArchive(pool, office, file), { added: 0, already: 1, onSite: 2, waiting: 0 });
+    // Once p2's email is free, Bring back works and they too wait for their bishop.
+    await pool.execute('DELETE FROM dr_users WHERE id="other"');
+    await restoreArchived(pool, office, { id: list.find(p => p.name === 'Pastor p2').id });
+    assert.equal(read((await pool.query('SELECT data FROM dr_registrations WHERE user_id="p2"'))[0][0].data).status, 'unclaimed');
 
     // Anything that is not a clean file is refused and nothing is added.
     await assert.rejects(importArchive(pool, office, { kind: 'x', accounts: [] }), /not a removed-accounts file/);
