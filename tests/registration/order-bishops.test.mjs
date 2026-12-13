@@ -353,7 +353,8 @@ test('2 Dec (evening): back to one week; pastors already waiting keep at least t
   const { claimDeadline, syncRoll, emptyState } = await import('../../src/registration/model.mjs');
   const day = 86400000, now = Date.now();
   const mk = (userId, daysAgo) => ({ userId, year: 2027, status: 'unclaimed', submittedAt: new Date(now - daysAgo * day).toISOString(), data: { role: 'pastor' } });
-  const done = ['restore-seven-2026-11-17', 'claim-deadline-fresh-start-2026-11-19', 'one-week-to-confirm-2026-11-26'];
+  // As on the live site: every other one-time fix has already run (a later one must not change these dates).
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, [], 'x').officeFixes.filter((id) => id !== 'back-to-one-week-2026-12-02');
   const next = syncRoll({ ...emptyState(), year: 2027, officeFixes: done, registrations: [mk('a', 2), mk('b', 6), mk('c', 12)] }, [], 'back-to-one-week');
   const left = (id) => (Date.parse(claimDeadline(next.registrations.find((r) => r.userId === id))) - now) / day;
   assert.ok(Math.abs(left('a') - 5) < 0.01, '2 days in: one week from signing up (5 days left)');

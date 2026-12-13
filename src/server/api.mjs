@@ -537,8 +537,9 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     return { checked, confirmed };
   }
   // Office, 12 Dec: a new Gemini key was saved before the site knew to try again; once,
-  // every photo it gave up on with the old key is tried again.
-  const RETRY_PHOTOS = 'RETRY_PHOTOS_2026_12_12';
+  // every photo it gave up on with the old key is tried again. Again on 13 Dec, after the
+  // checking model was changed (Google stopped gemini-2.5-flash for new keys).
+  const RETRY_PHOTOS = 'RETRY_PHOTOS_2026_12_13';
   async function retryPhotosOnce() {
     await applySettings(config, pool).catch(() => {});
     if (!config.photoKey) return;

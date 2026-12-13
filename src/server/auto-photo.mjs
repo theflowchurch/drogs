@@ -13,7 +13,7 @@ import { applySettings } from './settings.mjs';
 
 // Gemini's API: the key goes in the x-goog-api-key header.
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
-export const EDIT_MODEL = 'gemini-3.1-flash-image', CHECK_MODEL = 'gemini-2.5-flash';
+export const EDIT_MODEL = 'gemini-3.1-flash-image', CHECK_MODEL = 'gemini-3.5-flash-lite'; // 13 Dec: Google no longer gives new keys gemini-2.5-flash
 export const MAX_TRIES = 3;
 const examplesFile = new URL('../registration/uniform-examples.json', import.meta.url);
 const root = new URL('../../', import.meta.url);
@@ -117,7 +117,9 @@ export async function testGeminiKey({ fetcher = fetch, key }) {
   if (!key) throw Error('No Gemini key is saved yet.');
   const examples = JSON.parse(await readFile(examplesFile, 'utf8'));
   const photo = await readFile(new URL(examples['pastor-male-ud'][0], root));
-  const edited = await editPortrait({ fetcher, key, photo: await sharp(photo).resize({ width: 400 }).toBuffer(), group: 'pastor-male-ud' });
+  const small = await sharp(photo).resize({ width: 400 }).toBuffer();
+  await inspectPhoto({ fetcher, key, photo: small, group: 'pastor-male-ud' }); // the checking model too (13 Dec), not only the editing one
+  const edited = await editPortrait({ fetcher, key, photo: small, group: 'pastor-male-ud' });
   return { ok: true, bytes: edited.length };
 }
 // Office, 22 Nov (Joshua Gbafa was listed twice until linked by hand): a sign-up with
