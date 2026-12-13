@@ -10,6 +10,8 @@ const refs = [
   { id: 'B69', role: 'bishop', name: 'Frank Otchere', denomination: 'Primeiras Obras', ...ud },
   { id: 'P1', role: 'pastor', name: 'Ama Owusu', bishop: 'Kwabena Asare Asamoa', denomination: 'The Machaneh Church International', ...ud },
   { id: 'P2', role: 'pastor', name: 'Kofi Mensah', bishop: 'Frank Otchere', denomination: 'Primeiras Obras', ...ud },
+  { id: 'B183', role: 'bishop', name: 'Solomon Boateng', denomination: 'The Machaneh Church International', ...ud },
+  { id: 'P3', role: 'pastor', name: 'Abena Emeritus', bishop: 'Solomon Boateng', denomination: 'The Machaneh Church International', ...ud },
 ];
 const kwabena = { id: 'kw', email: 'kw@example.com' };
 function start() {
@@ -102,4 +104,14 @@ test('handover: the chairman offers it to a bishop of his group, who accepts; th
   assert.equal(chairGroupFor(s, 'ad').group, 'UD Ghana Central');
   assert.equal(chairGroupFor(s, 'kw'), null, 'the old chairman no longer is');
   assert.throws(() => applyAction(s, kwabena, 'offerChair', { userId: 'ad' }, undefined, refs), /Only the chairman/);
+});
+
+test('13 Dec: a chairman also looks after emeritus bishops of his group\'s churches and all their pastors', () => {
+  const s = start();
+  const central = groupScope(s, refs, 'UD Ghana Central');
+  for (const id of ['B183', 'P3', 'B116', 'P1']) assert.ok(central.records.has(id), id);
+  assert.ok(!central.records.has('P2'));
+  assert.ok(!groupScope(s, refs, 'UD Africa').records.has('P3'));
+  assert.doesNotThrow(() => chairPayload(s, refs, { group: 'UD Ghana Central' }, 'editReference', { referenceId: 'P3', fields: { phone: '+233200000009' } }));
+  assert.throws(() => chairPayload(s, refs, { group: 'UD Africa' }, 'editReference', { referenceId: 'P3', fields: {} }));
 });

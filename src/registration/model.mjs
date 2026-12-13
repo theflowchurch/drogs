@@ -3162,7 +3162,7 @@ export function chairmanships(state) {
     if (!CHAIR_ORGS.has(o.slug)) continue;
     for (const x of o.directoryGroups || []) {
       const c = cardsOf(x).find((p) => p.chairman && p.rosterId);
-      if (c) out.push({ group: x.name, slug: x.slug, rosterId: c.rosterId, name: c.name || "" });
+      if (c) out.push({ group: x.name, slug: x.slug, org: o.slug, rosterId: c.rosterId, name: c.name || "" });
     }
   }
   return out;
@@ -3174,6 +3174,7 @@ export function chairGroupFor(state, userId) {
   if (!me?.referenceId || me.role !== "bishop" || !me.bishopApproved || me.blocked) return null;
   return chairmanships(state).find((c) => c.rosterId === me.referenceId) || null;
 }
+const personKey = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 // Every chairman who has an account: { userId, group }.
 export function chairAccounts(state) {
   return chairmanships(state).map((c) => ({ ...c, userId: bishopAccountOf(state, c.rosterId)?.id || "" })).filter((c) => c.userId);
@@ -3182,8 +3183,23 @@ export function chairAccounts(state) {
 // (also those still waiting for them), their records, and their denominations.
 export function groupScope(state, references, group) {
   const all = withOrderGroups(directoryPeople(state, references), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
-  const members = all.filter((p) => p.group === group || (p.orderGroups || []).includes(group));
+  const boxed = all.filter((p) => p.group === group || (p.orderGroups || []).includes(group));
   const records = new Set(), users = new Set(), bishops = new Set(), denominations = new Set();
+  // A church belongs to the chairman's group whose box holds most of its bishops (First Love
+  // Church stays with First Love Center though one UD Africa bishop is in it).
+  const chairGroups = new Set(chairmanships(state).map((c) => c.group)), count = {};
+  for (const p of all) if (p.role === "bishop" && p.denomination)
+    for (const g of new Set([p.group, ...(p.orderGroups || [])])) if (chairGroups.has(g)) (count[p.denomination] ||= {})[g] = (count[p.denomination][g] || 0) + 1;
+  for (const [den, by] of Object.entries(count)) if (by[group] && by[group] === Math.max(...Object.values(by))) denominations.add(den);
+  for (const [den, g] of Object.entries(state.chairDenominations || {})) if (g === group) denominations.add(den);
+  // Office, 13 Dec: a chairman looks after everyone in his group's churches too, e.g. an emeritus
+  // bishop of a Central church and all his pastors, wherever their card sits on the Order pages.
+  const denBishops = new Set(all.filter((p) => p.role === "bishop" && denominations.has(p.denomination)).map((p) => personKey(p.name)));
+  for (const p of boxed) if (p.role === "bishop") denBishops.add(personKey(p.name));
+  // Only for the UD groups, and never someone already in another chairman's box.
+  const widen = chairmanships(state).find((c) => c.group === group)?.org === "united-denominations";
+  const otherBox = (p) => [p.group, ...(p.orderGroups || [])].some((g) => g !== group && chairGroups.has(g));
+  const members = all.filter((p) => boxed.includes(p) || (widen && !otherBox(p) && (denominations.has(p.denomination) || (p.role === "bishop" ? denBishops.has(personKey(p.name)) : denBishops.has(personKey(p.bishop))))));
   for (const p of members) {
     const userId = p.id.startsWith("new:") ? p.id.slice(4) : p.registration?.userId || "";
     if (!p.id.startsWith("new:")) records.add(p.id);
@@ -3196,7 +3212,6 @@ export function groupScope(state, references, group) {
     const b = bishopKeyed(state, r.data.bishopId);
     if (bishops.has(r.data.bishopId) || (b && (bishops.has(b.id) || bishops.has(b.referenceId)))) users.add(r.userId);
   }
-  for (const [den, g] of Object.entries(state.chairDenominations || {})) if (g === group) denominations.add(den);
   return { group, records, users, bishops, denominations };
 }
 // What a chairman may ask the site to do, and only for his group. Returns the payload to use
