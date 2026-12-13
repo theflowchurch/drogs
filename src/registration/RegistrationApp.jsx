@@ -3810,9 +3810,9 @@ function OfficeEditor({ registration: r, state, perform, actor }) {
             api.upload(actor, file, "portrait").then((key) => perform("officeEdit", { userId: r.userId, data: { photo: key } }, "Photo replaced.")).finally(() => setBusyPhoto(false));
           }} />
         </label>
-        <button type="button" className="reg-secondary" onClick={() => perform("setVisibility", { userId: r.userId, hidden: !r.hidden }, r.hidden ? "Shown on the public roll again." : "Hidden from the public roll.")}>
+        {!state.chair && <button type="button" className="reg-secondary" onClick={() => perform("setVisibility", { userId: r.userId, hidden: !r.hidden }, r.hidden ? "Shown on the public roll again." : "Hidden from the public roll.")}>
           {r.hidden ? "Show on public roll" : "Hide from public roll"}
-        </button>
+        </button>}
         {r.payment === "verified" ? (
           r.paymentMethod !== "paystack" && <button type="button" className="reg-secondary" onClick={() => perform("markPaid", { userId: r.userId, paid: false }, "Marked unpaid.")}>Mark unpaid</button>
         ) : (
@@ -3840,11 +3840,11 @@ function OfficeEditor({ registration: r, state, perform, actor }) {
       </div>
       {open && form && (
         <div className="reg-fields reg-office-form">
-          <Field label="Ministerial category"><select value={form.role} onChange={(e) => set("role", e.target.value)}><option value="bishop">Bishop</option><option value="pastor">Pastor</option></select></Field>
+          <Field label="Ministerial category"><select disabled={Boolean(state.chair)} value={form.role} onChange={(e) => set("role", e.target.value)}><option value="bishop">Bishop</option><option value="pastor">Pastor</option></select></Field>
           {form.role === "pastor" && <Field label="Title"><select value={titleFor(form)} onChange={(e) => set("title", e.target.value)}>{PASTOR_TITLES.filter((t) => t !== "Lady Rev." || form.gender === "female").map((t) => <option key={t}>{t}</option>)}</select></Field>}
           <Field label="Organization"><select value={form.organization} onChange={(e) => set("organization", e.target.value)}><option value="">Select</option>{catalog.organizations.map((o) => <option key={o} value={o}>{orgLabel(o)}</option>)}</select></Field>
-          <Field label="First name"><input value={form.firstName} onChange={(e) => set("firstName", e.target.value)} /></Field>
-          <Field label="Last name"><input value={form.lastName} onChange={(e) => set("lastName", e.target.value)} /></Field>
+          <Field label="First name"><input readOnly={Boolean(state.chair)} title={state.chair ? "Only the office can change a name" : undefined} value={form.firstName} onChange={(e) => set("firstName", e.target.value)} /></Field>
+          <Field label="Last name"><input readOnly={Boolean(state.chair)} title={state.chair ? "Only the office can change a name" : undefined} value={form.lastName} onChange={(e) => set("lastName", e.target.value)} /></Field>
           <Field label="Gender"><select value={form.gender} onChange={(e) => set("gender", e.target.value)}><option value="">Select</option><option value="male">Male</option><option value="female">Female</option></select></Field>
           <Field label="Email address"><input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} /></Field>
           <Field label="WhatsApp number"><input value={form.phone} onChange={(e) => set("phone", e.target.value)} /></Field>
@@ -3923,13 +3923,13 @@ function ReferenceEditor({ person: p, state, perform, actor }) {
           }} />
         </label>
         {photoProblem && <small className="reg-error-text" role="alert">{photoProblem}</small>}
-        <button type="button" className="reg-secondary" onClick={() => perform("hideReference", { referenceId: p.id, hidden: !hidden }, hidden ? "Shown on the public roll again." : "Hidden from the public roll.")}>{hidden ? "Show on public roll" : "Hide from public roll"}</button>
+        {!state.chair && <button type="button" className="reg-secondary" onClick={() => perform("hideReference", { referenceId: p.id, hidden: !hidden }, hidden ? "Shown on the public roll again." : "Hidden from the public roll.")}>{hidden ? "Show on public roll" : "Hide from public roll"}</button>}
         {!state.chair && <button type="button" className={`reg-secondary ${deleted ? "" : "danger"}`} onClick={() => perform("deleteReference", { referenceId: p.id, deleted: !deleted }, deleted ? "Record restored." : "Record deleted from the directory.")}>{deleted ? "Restore record" : "Delete record"}</button>}
       </div>
       {open && form && (
         <div className="reg-fields reg-office-form">
-          <Field label="Full name"><input value={form.name} onChange={(e) => set("name")(e.target.value)} /></Field>
-          <Field label="Ministerial category"><Choice value={form.role} options={["bishop", "pastor"]} labelOf={(value) => value === "bishop" ? "Bishop" : "Pastor"} onChange={set("role")} blank={null} /></Field>
+          <Field label="Full name"><input readOnly={Boolean(state.chair)} title={state.chair ? "Only the office can change a name" : undefined} value={form.name} onChange={(e) => set("name")(e.target.value)} /></Field>
+          {!state.chair && <Field label="Ministerial category"><Choice value={form.role} options={["bishop", "pastor"]} labelOf={(value) => value === "bishop" ? "Bishop" : "Pastor"} onChange={set("role")} blank={null} /></Field>}
           <Field label="Title"><Choice value={form.title} options={TITLES} onChange={set("title")} blank={null} /></Field>
           <Field label="Gender"><Choice value={form.gender} options={["male", "female"]} labelOf={(value) => value === "male" ? "Male" : "Female"} onChange={set("gender")} blank="Not recorded" /></Field>
           <Field label="Date of birth"><input type="date" value={form.dob} onInput={(e) => set("dob")(e.target.value)} onChange={(e) => set("dob")(e.target.value)} /></Field>
@@ -5718,8 +5718,8 @@ function ChairGroup({ state, actor, perform, run }) {
 // A bishop asked to take over as chairman of his group (office, 13 Dec).
 function ChairOffer({ offer, perform }) {
   return (
-    <div className="reg-alert reg-chair-offer" role="status">
-      <p><b>{offer.fromName || "The chairman"}</b> would like you to take over as chairman of <b>{offer.group}</b>. As chairman you can look after your group’s bishops and pastors at kuriakecastle.org/group/.</p>
+    <div className="reg-chair-box reg-chair-offer" role="status">
+      <p><b>{offer.fromName || "The chairman"}</b> would like you to take over as chairman of <b>{offer.group}</b>. As chairman you look after your group’s bishops and pastors with the Group admin button on your account.</p>
       <div className="reg-chair-add">
         <button type="button" className="reg-primary" onClick={() => perform("acceptChair", { id: offer.id }, `You are now the chairman of ${offer.group}.`)}>Accept</button>
         <button type="button" className="reg-text" onClick={() => perform("declineChair", { id: offer.id }, "Declined.")}>Decline</button>

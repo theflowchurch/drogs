@@ -4543,6 +4543,8 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-chair-upload { cursor: pointer; }
 .reg-chair-rename, .reg-chair-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .reg-chair-rename input, .reg-chair-add input, .reg-chair-add select { flex: 1 1 220px; min-width: 0; }
+.reg-chair-offer { margin: 0 0 20px; border-color: #e0b84c; background: #fff8e6; color: #3a2a00; }
+:root[data-theme="dark"] .reg-chair-offer { background: #2a2208; color: #f5e6c0; }
 .reg-chair-offer p { margin: 0 0 10px; }
 .reg-chair-box input, .reg-chair-box select { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; }
 .reg-nav .reg-nav-chair { margin-top: 10px; border: 1px solid rgba(255,255,255,.35); font-weight: 600; }
