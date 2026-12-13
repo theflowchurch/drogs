@@ -34,7 +34,7 @@ export function useLocalDemo(name, seed = []) {
 // Which door this page is: member (/signup/) or office (/admin/). Sent with every
 // request so the server reads the matching session cookie.
 let door = "member";
-export const setDoor = (office) => { door = office ? "office" : "member"; };
+export const setDoor = (office, group = false) => { door = group ? "group" : office ? "office" : "member"; }; // group: a chairman's own sign-in (13 Dec)
 const server = createRegistrationRequest({ getDoor: () => door });
 const withCurrentRoster = createRosterLoader(version => server(`references?version=${encodeURIComponent(version)}`, undefined, { cache: 'default', timeoutMs: 20000 }));
 export const configError = Boolean(url) !== Boolean(key) || (mode === "supabase" && !url);

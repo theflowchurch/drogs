@@ -581,7 +581,7 @@ export default function RegistrationApp({
   // directory sit behind an access code.
   const gated = office && !group; // chairmen sign in with their own email, no office code
   const hero = !office && !browse && !signup;
-  api.setDoor(office); // the server reads the member or office session cookie accordingly
+  api.setDoor(office, group); // the server reads the member or office session cookie accordingly
   const [theme, setTheme] = useState("light"),
     [pub, setPub] = useState(() => showDirectoryDemo ? directoryDemo() : null),
     [sidebarHidden, setSidebarHidden] = useState(false),
@@ -1026,8 +1026,7 @@ export default function RegistrationApp({
         </div>
       ) : !actor ? (
         <Account
-          office={office}
-          group={group}
+          office={office && !group}
           signup={signup}
           run={run}
           busy={busy}
@@ -1084,6 +1083,9 @@ export default function RegistrationApp({
                   )}
                 </button>
               ))}
+              {/* Office, 13 Dec: a chairman's own account opens his group's administration, and back. */}
+              {!office && state?.chairOf && <button type="button" className="reg-nav-chair" onClick={() => location.assign(`${base}/group/`)}><span>Group admin: {state.chairOf}</span></button>}
+              {chair && <button type="button" onClick={() => location.assign(signupPath)}><span>← Back to my account</span></button>}
             </div>
             <div className="reg-side-note">
               <b>
@@ -1670,7 +1672,7 @@ function CodeForm({ office, signup = false, mode = office ? "office" : signup ? 
 }
 // The landing page is only the castle and its name over the photograph; the
 // green Sign in button in the header opens the email form.
-function Account({ office, group = false, signup = false, run, busy, onActor, open = false, onClose, onSwitch, showVideo = true }) {
+function Account({ office, signup = false, run, busy, onActor, open = false, onClose, onSwitch, showVideo = true }) {
   const site = useContext(OrganizationSiteContext);
   const church = useContext(ChurchContext);
   const fellowship = useContext(FellowshipContext);
@@ -1687,9 +1689,9 @@ function Account({ office, group = false, signup = false, run, busy, onActor, op
               src={`${base}/assets/brand/castle-logo-white.png`}
               alt=""
             />
-            <span className="reg-eyebrow">{group ? "GROUP CHAIRMEN" : "OFFICE ACCESS"}</span>
-            <h1>{sent ? "Check your email." : group ? "Sign in as chairman." : "Sign in to the office."}</h1>
-            <p>{group ? "Use the email of your bishop’s account. We’ll send you a sign-in code." : "Use your approved office email. We’ll send you a sign-in code."}</p>
+            <span className="reg-eyebrow">OFFICE ACCESS</span>
+            <h1>{sent ? "Check your email." : "Sign in to the office."}</h1>
+            <p>Use your approved office email. We’ll send you a sign-in code.</p>
           </div>
           <AccountForm office={office} run={run} busy={busy} onActor={onActor} />
         </>

@@ -4545,3 +4545,4 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-chair-rename input, .reg-chair-add input, .reg-chair-add select { flex: 1 1 220px; min-width: 0; }
 .reg-chair-offer p { margin: 0 0 10px; }
 .reg-chair-box input, .reg-chair-box select { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; }
+.reg-nav .reg-nav-chair { margin-top: 10px; border: 1px solid rgba(255,255,255,.35); font-weight: 600; }

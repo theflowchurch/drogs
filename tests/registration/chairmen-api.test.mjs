@@ -1,4 +1,4 @@
-// Office, 13 Dec: a chairman signed in at /group/ works as the office for his own group only.
+// Office, 13 Dec: a chairman (his normal sign-in) on /group/ works as the office for his own group only.
 // Needs TEST_MYSQL_PORT; skipped otherwise.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,11 +25,12 @@ test('a chairman sees and changes his own group only; settings and other groups 
         { userId: 'xp', year: y, status: 'unclaimed', payment: 'verified', submittedAt: '2026-12-10T10:00:00Z', data: { ...ud, role: 'pastor', name: 'Esi Other', firstName: 'Esi', lastName: 'Other', bishopId: 'B69', phone: '+233200000002' } });
       await persistState(conn, before, after);
     });
-    let who = { id: 'kw', email: 'kw@example.com', office: false, officeDoor: true };
+    let who = { id: 'kw', email: 'kw@example.com', office: false };
     const api = createApi({ pool, config: configuration({ DB_HOST: 'localhost', DB_NAME: 'db', DB_USER: 'user', DB_PASSWORD: 'test', APP_URL: 'https://kuriakecastle.org', SESSION_SECRET: 'x'.repeat(64), ADMIN_EMAILS: 'office@example.com', SITE_ACCESS_CODE: '1234', ADMIN_ACCESS_CODE: 'admin-test-code', SMTP_HOST: 'smtp.example.com', SMTP_USER: 'user', SMTP_PASSWORD: 'test', SMTP_FROM: 'office@example.com', R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'private', R2_ACCESS_KEY_ID: 'test', R2_SECRET_ACCESS_KEY: 'test' }), auth: { actor: async () => who }, mailer: { sendMail: async () => ({}) }, fetcher: async () => ({ ok: false }) });
     const base = 'https://kuriakecastle.org/api/registration';
-    const get = path => api(new Request(`${base}/${path}`));
-    const act = (name, payload) => api(new Request(`${base}/action`, { method: 'POST', headers: { origin: 'https://kuriakecastle.org', 'content-type': 'application/json' }, body: JSON.stringify({ name, payload }) }));
+    let door = 'group';
+    const get = path => api(new Request(`${base}/${path}`, { headers: { 'x-kc-door': door } }));
+    const act = (name, payload) => api(new Request(`${base}/action`, { method: 'POST', headers: { origin: 'https://kuriakecastle.org', 'content-type': 'application/json', 'x-kc-door': door }, body: JSON.stringify({ name, payload }) }));
 
     const snap = await (await get('snapshot')).json();
     assert.equal(snap.office, true); assert.equal(snap.chair.group, 'UD Ghana Central');
@@ -47,8 +48,13 @@ test('a chairman sees and changes his own group only; settings and other groups 
     assert.equal(np.data.phone, '+233200000009'); assert.equal(np.data.firstName, 'Yaw', 'the name stays');
     assert.equal(state.audit.at(-1).actor, 'kw', 'recorded as done by the chairman');
 
-    // Someone who is not a chairman gets nothing through the office door.
-    who = { id: 'xp', email: 'xp@example.com', office: false, officeDoor: true };
+    // On his own pages he is a member as before, with a button to his group's administration.
+    door = 'member';
+    const own = await (await get('snapshot')).json();
+    assert.equal(own.office, false); assert.equal(own.chairOf, 'UD Ghana Central'); assert.equal(own.chair, undefined);
+    door = 'group';
+    // Someone who is not a chairman gets nothing on the group page.
+    who = { id: 'xp', email: 'xp@example.com', office: false };
     const member = await (await get('snapshot')).json();
     assert.equal(member.office, false); assert.equal(member.chair, undefined);
     assert.equal((await act('setStatus', { userId: 'np', status: 'confirmed' })).status, 400);

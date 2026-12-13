@@ -13,13 +13,13 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { chairAccounts, chairGroupFor, chairPayload, chairView, groupScope, isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, earlierConfirmDates, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
+import { chairGroupFor, chairPayload, chairView, groupScope, isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, earlierConfirmDates, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { verifyWebhook, codeOf, shape } from './email-log.mjs';
 import { createViewLog } from './view-log.mjs';
 import { accountRef } from '../registration/account-ref.mjs';
-import { HttpError, emailAddress, sessionCookie, officeDoor, rateLimit, digest, checkPassword } from './auth.mjs';
+import { HttpError, emailAddress, sessionCookie, officeDoor, groupDoor, rateLimit, digest, checkPassword } from './auth.mjs';
 import { randomInt } from 'node:crypto';
 import { assertOwnedMedia, assignedPortrait, canReadMedia } from './storage.mjs';
 import { photoProgress, photoProgressGroups } from '../registration/photo-progress.mjs';
@@ -62,15 +62,6 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
   let publicCache = { at: 0, value: null };
   // Office, 13 Dec: group chairmen. Their emails may use the office door (at /group/); once
   // signed in, each does the office's everyday work for his own group only.
-  let chairsAt = 0;
-  async function refreshChairs() {
-    if (Date.now() - chairsAt < 30000 && config.chairEmails) return;
-    const state = await transaction(pool, conn => readState(conn));
-    const ids = chairAccounts(state).map(c => c.userId);
-    const emails = new Set();
-    for (const id of ids) { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]); if (u?.email) emails.add(u.email); }
-    config.chairEmails = emails; chairsAt = Date.now();
-  }
   // A handover offered: the bishop asked is emailed; accepted: the office is told.
   async function tellChair(state, name) {
     const h = (state.chairHandovers || []).filter(x => name === 'offerChair' ? x.status === 'waiting' : x.status === 'accepted').sort((a, b) => String(b.decidedAt || b.at).localeCompare(String(a.decidedAt || a.at)))[0];
@@ -84,7 +75,6 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     } else for (const to of config.admins) {
       await mailer.sendMail(brandedMail({ from: config.from, to, subject: `New chairman of ${h.group}: Bishop ${nameOf(h.to)}`, text: `Bishop ${nameOf(h.to)} has accepted the handover from Bishop ${nameOf(h.from)} and is now chairman of ${h.group} on Kuriake Castle. They now have the group's office access; Bishop ${nameOf(h.from)} no longer has it.\n\nKuriake Castle`, html: `<p style="margin:0 0 12px">Bishop ${esc(nameOf(h.to))} has accepted the handover from Bishop ${esc(nameOf(h.from))} and is now chairman of <b>${esc(h.group)}</b> on Kuriake Castle.</p><p style="margin:0 0 18px">They now have the group's office access; Bishop ${esc(nameOf(h.from))} no longer has it.</p><p style="margin:0">Kuriake Castle</p>` }));
     }
-    chairsAt = 0;
   }
   // What a chairman may reach. Anything else (settings, accounts, emails, keys, ...) is refused.
   const CHAIR_PATHS = new Set(['/api/registration/auth/me', '/api/registration/auth/signout', '/api/registration/snapshot', '/api/registration/action', '/api/registration/upload', '/api/registration/references', '/api/registration/views', '/api/registration/support']);
@@ -763,7 +753,6 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         return json(session.actor, 200, { 'Set-Cookie': sessionCookie(config, session.token, session.maxAge, false) });
       }
       if (path === '/api/registration/auth/request' && method === 'POST') {
-        await refreshChairs();
         const { email, mode, entrance, church } = await jsonBody(request);
         const address = emailAddress(email);
         if (mode !== 'office' && blockMatch(await transaction(pool, conn => readState(conn)), { email: address }).block) return blockedResponse(config);
@@ -790,7 +779,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const asked = url.searchParams.get('version');
         const who = await auth.actor(request);
         // A chairman gets the records of his own group only (office, 13 Dec).
-        if (who && !who.office && who.officeDoor) {
+        if (who && !who.office && groupDoor(request)) {
           const st = await transaction(pool, conn => readState(conn));
           const chair = chairGroupFor(st, who.id);
           if (chair) {
@@ -818,7 +807,6 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         return json(publicCache.value, 200, { 'Cache-Control': 'public, max-age=30' });
       }
       if (path === '/api/registration/auth/verify' && method === 'POST') {
-        await refreshChairs();
         const { email, token, mode, remember } = await jsonBody(request);
         const session = await auth.verifyCode(emailAddress(email), token, ['signin', 'office'].includes(mode) ? mode : 'signup', remember === true);
         await auth.signOut(request);
@@ -864,8 +852,8 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       if (actor && !actor.office) {
         const st = await transaction(pool, conn => readState(conn));
         if (st.profiles.some(p => p.id === actor.id && p.blocked) || blockMatch(st, { email: actor.email }).block) return blockedResponse(config);
-        // A chairman signed in at the office door works as the office for his own group.
-        const chair = actor.officeDoor ? chairGroupFor(st, actor.id) : null;
+        // A chairman on the group page (/group/, with his own sign-in) works as the office for his own group.
+        const chair = groupDoor(request) ? chairGroupFor(st, actor.id) : null;
         if (chair) actor = { ...actor, office: true, chair: chair.group };
       }
       if (actor?.chair && !chairMayUse(path, method)) throw new HttpError(403, 'Only the office can do this. Please contact the office.');
@@ -1057,7 +1045,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           // Payment evidence is available only to its owner and the office.
           view.registrations = view.registrations.map(r => r.userId === actor.id ? r : { ...r, proof: undefined });
         }
-        return json({ ...view, rosterVersion: actor.chair ? chairRosterVersion(actor.chair) : actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office && !actor.chair ? { photoProgress: photoProgress(state, people), emailsWaiting: outbox ? await outbox.waiting().catch(() => null) : null } : {}), office: actor.office, ...(actor.office ? {} : { chairOffer: chairOfferFor(state, actor.id) }), payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
+        return json({ ...view, rosterVersion: actor.chair ? chairRosterVersion(actor.chair) : actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office && !actor.chair ? { photoProgress: photoProgress(state, people), emailsWaiting: outbox ? await outbox.waiting().catch(() => null) : null } : {}), office: actor.office, ...(actor.office ? {} : { chairOffer: chairOfferFor(state, actor.id), chairOf: chairGroupFor(state, actor.id)?.group || null }), payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
       }
       if (path === '/api/registration/communication/send' && method === 'POST') {
         // A broadcast from the office to everyone, all bishops, all pastors, or chosen people.
