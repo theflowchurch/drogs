@@ -334,6 +334,9 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // Kenneth Kissi Bamfo to Bishop Emmanuel Tetteh, who confirms them (Edward Boateng, Isaac
   // Affum, Godfred Gyamfi, James Ofori, Stella Adane). The other five on the office's list
   // were already under him.
+  // Office, 13 Dec: every pastor registered under Episcopal Sister Adelaide Heward-Mills moves
+  // to Bishop Glen Kwame Opoku, keeping their confirmation and good standing.
+  { id: 'adelaide-to-glen-2026-12-13', moveToBishop: { to: 'B74', from: 'B4' } },
   { id: 'five-to-tetteh-2026-12-12', moveToBishop: { to: 'B55', users: ['93675bf9-59ce-4deb-b4ee-f26696e35f17', 'a6861c43-19b4-480d-a8a9-6f00bb53f718', '2b0f2497-a8d3-43cd-a2f5-49934b7673f4', '120e522c-f47a-489e-8bf6-dfd119a64668', '44e795f1-52b9-4389-872c-f914b794bbf2'] } },
 ];
 const pendingFixes = (state) => OFFICE_FIXES.filter(f => !(state.officeFixes || []).includes(f.id));
@@ -424,12 +427,19 @@ export function syncRoll(state, people, version) {
   // Pastors moved to another bishop by the office (2 Dec): their records, their sign-ups and
   // the bishops' lists, so they stay confirmed under the new bishop.
   for (const fix of fixes) if (fix.moveToBishop) {
-    const { to, records = [], users = [] } = fix.moveToBishop;
+    const { to, records = [], from = '' } = fix.moveToBishop, users = [...(fix.moveToBishop.users || [])];
     const toRef = [...people, ...(next.extraReferences || [])].find((p) => p.id === to);
     if (!toRef) continue;
     const toName = next.overrides[to]?.name || toRef.name, parts = toName.trim().split(/\s+/);
     const toAccount = (next.profiles || []).find((p) => p.referenceId === to)?.id;
     const recs = new Set(records.filter((id) => ids.has(id)));
+    // Office, 13 Dec: everyone registered under a bishop (by his record or his account).
+    if (from) {
+      const fromAccounts = new Set((next.profiles || []).filter((p) => p.referenceId === from).map((p) => p.id));
+      for (const r of next.registrations || []) if (r.data?.role === 'pastor' && (r.data.bishopId === from || fromAccounts.has(r.data.bishopId))) users.push(r.userId);
+      const fromName = normalName(next.overrides[from]?.name || [...people, ...(next.extraReferences || [])].find((p) => p.id === from)?.name || '');
+      if (fromName) for (const p of [...people, ...(next.extraReferences || [])]) if (p.role === 'pastor' && normalName(next.overrides[p.id]?.bishop ?? p.bishop ?? '') === fromName) recs.add(p.id);
+    }
     for (const id of recs) { const o = next.overrides[id] || {}; next.overrides[id] = { ...o, bishop: toName, _officeFields: [...new Set([...(o._officeFields || []), 'bishop'])] }; }
     const moved = new Set([...users, ...(next.registrations || []).filter((r) => recs.has(r.data?.referenceId)).map((r) => r.userId), ...(next.profiles || []).filter((p) => recs.has(p.referenceId)).map((p) => p.id)]);
     next.registrations = (next.registrations || []).map((r) => moved.has(r.userId) && r.data?.role === 'pastor' ? { ...r, data: { ...r.data, bishopId: to, bishopFirstName: parts.slice(0, -1).join(' '), bishopLastName: parts.at(-1), ...(r.data.bishopName ? { bishopName: toName } : {}) } } : r);
@@ -3214,7 +3224,13 @@ export function chairPayload(state, references, chair, name, payload) {
       mine(p.userId);
       if (!["confirmed", "unclaimed"].includes(p.status)) throw Error(CHAIR_NO);
       return p;
-    case "assignBishop": case "markPaid": case "reviewPayment": case "choosePhoto": case "linkRecord": case "notSamePerson": case "officeSubmit":
+    case "linkRecord": { // only onto a record of his own group
+      mine(p.userId);
+      const r = state.registrations.find((x) => x.userId === String(p.userId) && x.year === state.year);
+      record(p.referenceId || r?.possibleRecord);
+      return p;
+    }
+    case "assignBishop": case "markPaid": case "reviewPayment": case "choosePhoto": case "notSamePerson": case "officeSubmit":
       mine(p.userId);
       return p;
     case "claim": // confirming a pastor on his bishop's behalf
@@ -3263,6 +3279,9 @@ export function chairView(view, state, references, chair, actorId) {
     contacts: keep(view.contacts),
     overrides: { ...publicOverlay(state).overrides, ...keep(view.overrides) },
     extraReferences: (view.extraReferences || []).filter((x) => inRecord(x.id) || !Object.keys(x).some((k) => PRIVATE_DATA.includes(k))),
+    // The office's own lists stay with the office (13 Dec check).
+    photoReviews: keep(view.photoReviews), testEmails: [], blocked: [],
+    rollSync: undefined, submittedSourceSync: undefined, officeFixes: undefined, chairHandovers: undefined, chairDenominations: undefined,
     chair: { group: chair.group, denominations: [...scope.denominations].sort(), handover: (state.chairHandovers || []).find((h) => h.group === chair.group && h.status === "waiting") || null,
       bishops: groupBishopChoices(state, references, chair.group, actorId) },
   };

@@ -1226,6 +1226,8 @@ ${others.length ? `<p><b>${photoIssue ? 'Other Updates' : 'Updates Needed'}</b><
         if (!media) throw new HttpError(404, 'Image not found.');
         const state = await transaction(pool, conn => readState(conn));
         if (!canReadMedia(state, actor, media)) throw new HttpError(403, 'You do not have access to this image.');
+        // A chairman opens receipts of his own group only (13 Dec check).
+        if (actor?.chair && media.kind === 'receipt' && media.owner_id !== actor.id && !groupScope(state, people, actor.chair).users.has(media.owner_id)) throw new HttpError(403, 'You do not have access to this image.');
         if (path.endsWith('/blob')) {
           const bytes = await storage.bytes(key); // stored with us or in the image bucket
           if (!bytes) throw new HttpError(404, 'Image not found.');

@@ -158,3 +158,19 @@ test('12 Dec: the five brought back move from Bishop Kenneth Kissi Bamfo to Bish
   assert.equal(by['someone-else'].data.bishopId, 'B106', 'no one else moves');
   assert.ok(s.officeFixes.includes('five-to-tetteh-2026-12-12'));
 });
+test('13 Dec: every pastor registered under Episcopal Sister Adelaide Heward-Mills moves to Bishop Glen Kwame Opoku, still confirmed', async () => {
+  const { syncRoll } = await import('../../src/registration/model.mjs');
+  const more = [...refs, { id: 'B74', role: 'bishop', name: 'Glen Kwame Opoku', ...base }, { id: 'B4', role: 'bishop', name: 'Adelaide Heward-Mills', ...base }, { id: 'B55', role: 'bishop', name: 'Emmanuel Tetteh', ...base }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, more, 'x').officeFixes.filter((id) => id !== 'adelaide-to-glen-2026-12-13');
+  const reg = (userId, bishopId, status) => ({ userId, year: 2027, status, payment: 'verified', submittedAt: '2026-12-01T10:00:00Z', data: { role: 'pastor', name: userId, bishopId, bishopName: 'Adelaide Heward-Mills' } });
+  let s = { ...emptyState(), officeFixes: done, profiles: [{ id: 'adel', role: 'bishop', referenceId: 'B4', bishopApproved: true }],
+    registrations: [reg('a', 'B4', 'confirmed'), reg('b', 'adel', 'confirmed'), { ...reg('c', 'B55', 'confirmed'), data: { role: 'pastor', name: 'c', bishopId: 'B55' } }] };
+  s = syncRoll(s, more, 'x');
+  const by = Object.fromEntries(s.registrations.map((r) => [r.userId, r]));
+  for (const id of ['a', 'b']) {
+    assert.equal(by[id].data.bishopId, 'B74'); assert.equal(by[id].data.bishopName, 'Glen Kwame Opoku');
+    assert.equal(by[id].status, 'confirmed', 'no need to confirm again'); assert.equal(by[id].payment, 'verified');
+  }
+  assert.equal(by.c.data.bishopId, 'B55', 'no one else moves');
+  assert.ok(s.officeFixes.includes('adelaide-to-glen-2026-12-13'));
+});

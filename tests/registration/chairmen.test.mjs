@@ -56,6 +56,7 @@ test('a chairman acts for his own group only, never deletes, and cannot change n
   assert.throws(() => chairPayload(s, refs, chair, 'setStatus', { userId: 'xp', status: 'confirmed' }), /not in your group/);
   assert.doesNotThrow(() => chairPayload(s, refs, chair, 'claim', { userId: 'np' }), 'confirms a pastor on his bishop\'s behalf');
   assert.throws(() => chairPayload(s, refs, chair, 'claim', { userId: 'xp' }), /not in your group/);
+  assert.throws(() => chairPayload(s, refs, chair, 'linkRecord', { userId: 'np', referenceId: 'P2' }), /not in your group/, 'not onto another group\'s record');
   assert.throws(() => chairPayload(s, refs, chair, 'movePastors', { moves: [{ id: 'P2', to: 'B116' }] }), /not in your group/);
   assert.throws(() => chairPayload(s, refs, chair, 'groupDenomination', { op: 'rename', name: 'Primeiras Obras', to: 'X' }), /not in your group/);
   // Never: deleting, taking off the roll, settings and the like.
@@ -64,13 +65,17 @@ test('a chairman acts for his own group only, never deletes, and cannot change n
 });
 
 test('a chairman sees the office view of his own group only', () => {
-  const s = start();
+  const s = { ...start(), blocked: [{ email: 'bad@example.com' }], testEmails: ['test@example.com'], photoReviews: { P1: { ok: true }, P2: { ok: false } }, chairHandovers: [{ group: 'UD Africa', status: 'waiting' }], officeFixes: ['x'] };
   const view = chairView(visibleState(s, { ...kwabena, office: true }, refs, refs), s, refs, { group: 'UD Ghana Central' }, 'kw');
   const ids = view.registrations.map((r) => r.userId).sort();
   assert.deepEqual(ids, ['kw', 'np']);
   assert.ok(view.directory.every((p) => !['P2', 'B69'].includes(p.id)));
   assert.equal(view.chair.group, 'UD Ghana Central');
   assert.ok(view.chair.denominations.includes('The Machaneh Church International'));
+  // 13 Dec check: none of the office's own lists, and no other group's photo reviews.
+  assert.deepEqual(view.blocked, []); assert.deepEqual(view.testEmails, []);
+  assert.equal(view.chairHandovers, undefined); assert.equal(view.officeFixes, undefined);
+  assert.ok(!('P2' in view.photoReviews));
 });
 
 test('denominations: a chairman adds one, corrects its name everywhere and changes its logo', () => {
