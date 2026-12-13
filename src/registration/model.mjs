@@ -2560,6 +2560,82 @@ export function applyAction(
     const id = `X${makeId().replace(/-/g, "").slice(0, 10)}`;
     state.extraReferences = [...(state.extraReferences || []), { id, role: d.role, name, title: String(d.title || (d.role === "bishop" ? "Bishop" : "Pastor")), organization: String(d.organization || ""), denomination: String(d.denomination || ""), denominationLogo: "", city: String(d.city || ""), country: String(d.country || ""), branch: String(d.branch || ""), image: String(d.image || ""), photo: String(d.photo || ""), email: "", phone: "", ...(d.role === "pastor" && d.bishop ? { bishop: String(d.bishop) } : {}) }];
     detail = { added: name, id };
+  } else if (action === "groupDenomination") {
+    // Office, 13 Dec: a chairman (or the office) adds a denomination, corrects its name or
+    // changes its logo. A new name follows everywhere it is used; nothing is removed.
+    office();
+    const cat = structuredClone(catalogOf(state));
+    const name = String(payload.name || "").trim(), group = String(payload.group || "");
+    if (!name || name.length > 120) throw Error("Enter the denomination's name.");
+    const orgOf = (den) => Object.keys(cat.denominations || {}).find((o) => (cat.denominations[o] || []).includes(den));
+    if (payload.op === "add") {
+      if (orgOf(name)) throw Error(`${name} is already a denomination.`);
+      // In the organisation (and the sign-up group) where the group's other denominations are.
+      const others = Object.entries(state.chairDenominations || {}).filter(([, g]) => g === group).map(([d]) => d).concat(payload.near || []);
+      const organization = String(payload.organization || others.map(orgOf).find(Boolean) || "");
+      if (!cat.denominations?.[organization]) throw Error("Choose the organisation for this denomination.");
+      cat.denominations[organization] = [...cat.denominations[organization], name].sort((a, b) => a.localeCompare(b));
+      const home = Object.entries(cat.groups || {}).find(([, g]) => g.organization === organization && others.some((d) => (g.denominations || []).includes(d)));
+      if (home) home[1].denominations = [...new Set([...(home[1].denominations || []), name])];
+      if (group) state.chairDenominations = { ...(state.chairDenominations || {}), [name]: group };
+      detail = { added: name, organization };
+    } else if (payload.op === "rename") {
+      const to = String(payload.to || "").trim();
+      if (!to || to.length > 120) throw Error("Enter the new name.");
+      if (to === name) throw Error("That is the same name.");
+      const organization = orgOf(name);
+      if (!organization) throw Error(`${name} is not on the list of denominations.`);
+      if (orgOf(to)) throw Error(`${to} is already a denomination.`);
+      const fix = (list) => [...new Set((list || []).map((x) => (x === name ? to : x)))];
+      cat.denominations[organization] = fix(cat.denominations[organization]).sort((a, b) => a.localeCompare(b));
+      for (const g of Object.values(cat.groups || {})) g.denominations = fix(g.denominations);
+      if (cat.logos?.[name]) { cat.logos[to] = cat.logos[name]; delete cat.logos[name]; }
+      for (const ref of [...references, ...(state.extraReferences || [])]) {
+        const o = state.overrides?.[ref.id] || {};
+        if ((o.denomination ?? ref.denomination) !== name) continue;
+        state.overrides = { ...(state.overrides || {}), [ref.id]: { ...o, denomination: to, _officeFields: [...new Set([...(o._officeFields || []), "denomination"])] } };
+      }
+      state.extraReferences = (state.extraReferences || []).map((x) => (x.denomination === name ? { ...x, denomination: to } : x));
+      for (const r of state.registrations) {
+        if (r.data?.denomination === name) r.data = { ...r.data, denomination: to };
+        if (r.data?.church === name) r.data = { ...r.data, church: to };
+      }
+      if (state.chairDenominations?.[name]) { const { [name]: g, ...rest } = state.chairDenominations; state.chairDenominations = { ...rest, [to]: g }; }
+      detail = { renamed: [name, to] };
+    } else if (payload.op === "logo") {
+      const logo = String(payload.logo || "").trim();
+      if (!orgOf(name)) throw Error(`${name} is not on the list of denominations.`);
+      if (!logo || logo.length > 512) throw Error("Upload the logo first.");
+      cat.logos = { ...(cat.logos || {}), [name]: logo };
+      detail = { logo: name };
+    } else throw Error("Unknown change.");
+    state.catalog = cat;
+  } else if (action === "offerChair") {
+    // Office, 13 Dec: the chairman hands over to another bishop of his group, who accepts.
+    const chair = chairGroupFor(state, actor.id);
+    if (!chair) throw Error("Only the chairman can hand over.");
+    const to = groupBishopChoices(state, references, chair.group, actor.id).find((b) => b.userId === payload.userId);
+    if (!to) throw Error("Choose a bishop of your group who has an account.");
+    state.chairHandovers = (state.chairHandovers || []).map((h) => (h.group === chair.group && h.status === "waiting" ? { ...h, status: "replaced" } : h));
+    state.chairHandovers.push({ id: makeId(), group: chair.group, from: actor.id, to: to.userId, toName: to.name, at: now, status: "waiting" });
+    detail = { group: chair.group, to: to.name };
+  } else if (action === "cancelChair") {
+    const h = (state.chairHandovers || []).find((x) => x.status === "waiting" && x.from === actor.id);
+    if (!h) throw Error("There is no handover waiting.");
+    h.status = "cancelled"; h.decidedAt = now;
+    detail = { group: h.group };
+  } else if (action === "acceptChair" || action === "declineChair") {
+    const h = (state.chairHandovers || []).find((x) => x.status === "waiting" && x.to === actor.id && (!payload.id || x.id === payload.id));
+    if (!h) throw Error("There is no handover waiting for you.");
+    // Still his to give: the one who offered is still the chairman.
+    if (chairGroupFor(state, h.from)?.group !== h.group) { h.status = "cancelled"; throw Error("This handover is no longer valid. Please contact the office."); }
+    if (action === "acceptChair") {
+      const me = state.profiles.find((p) => p.id === actor.id);
+      if (!me?.referenceId) throw Error("Your bishop record could not be found. Please contact the office.");
+      setChairman(state, h.group, me.referenceId);
+    }
+    h.status = action === "acceptChair" ? "accepted" : "declined"; h.decidedAt = now;
+    detail = { group: h.group, from: h.from };
   } else if (action === "setPageStructure") {
     // The Order of Bishops, Councils and pastors' pages (office, 17 Nov): groups,
     // councils and boards, who is in each and in what order, their roles, the
@@ -3063,4 +3139,144 @@ export function directoryPeople(state, references, year = state.year) {
       registration: r,
     });
   return people.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Office, 13 Dec: group chairmen. The chairman of a UD group (UD Ghana Central, UD Africa, ...)
+// or of First Love Center is the bishop ticked "Chairman" on the Order of Bishops page. Signed in
+// at /group/, he does the office's everyday work for his own group only (never deleting).
+const CHAIR_ORGS = new Set(["united-denominations", "first-love-church"]);
+const cardsOf = (x) => (x.parts ? x.parts.flatMap((part) => part.people || []) : x.people || []);
+export function chairmanships(state) {
+  const out = [];
+  for (const g of (state.pageStructure || ORDER_STRUCTURE).groups || []) for (const o of g.organisations || []) {
+    if (!CHAIR_ORGS.has(o.slug)) continue;
+    for (const x of o.directoryGroups || []) {
+      const c = cardsOf(x).find((p) => p.chairman && p.rosterId);
+      if (c) out.push({ group: x.name, slug: x.slug, rosterId: c.rosterId, name: c.name || "" });
+    }
+  }
+  return out;
+}
+// The account of the bishop on a card: his record linked to an approved bishop's account.
+const bishopAccountOf = (state, rosterId) => rosterId ? state.profiles.find((p) => p.referenceId === rosterId && p.role === "bishop" && p.bishopApproved && !p.blocked) || null : null;
+export function chairGroupFor(state, userId) {
+  const me = state.profiles.find((p) => p.id === userId);
+  if (!me?.referenceId || me.role !== "bishop" || !me.bishopApproved || me.blocked) return null;
+  return chairmanships(state).find((c) => c.rosterId === me.referenceId) || null;
+}
+// Every chairman who has an account: { userId, group }.
+export function chairAccounts(state) {
+  return chairmanships(state).map((c) => ({ ...c, userId: bishopAccountOf(state, c.rosterId)?.id || "" })).filter((c) => c.userId);
+}
+// Who and what belongs to a group: its bishops (by the Order pages), the pastors under them
+// (also those still waiting for them), their records, and their denominations.
+export function groupScope(state, references, group) {
+  const all = withOrderGroups(directoryPeople(state, references), state.pageStructure || ORDER_STRUCTURE, state.orderChoices || orderChoicesOf(state));
+  const members = all.filter((p) => p.group === group || (p.orderGroups || []).includes(group));
+  const records = new Set(), users = new Set(), bishops = new Set(), denominations = new Set();
+  for (const p of members) {
+    const userId = p.id.startsWith("new:") ? p.id.slice(4) : p.registration?.userId || "";
+    if (!p.id.startsWith("new:")) records.add(p.id);
+    if (userId) users.add(userId);
+    if (p.role === "bishop") { bishops.add(p.id.startsWith("new:") ? userId : p.id); if (userId) bishops.add(userId); if (p.denomination) denominations.add(p.denomination); }
+  }
+  for (const pr of state.profiles) if (pr.referenceId && records.has(pr.referenceId)) { users.add(pr.id); if (bishops.has(pr.referenceId)) bishops.add(pr.id); }
+  // Pastors who named one of the group's bishops: waiting for him, or new.
+  for (const r of state.registrations) if (r.year === state.year && r.data?.role === "pastor" && r.data.bishopId) {
+    const b = bishopKeyed(state, r.data.bishopId);
+    if (bishops.has(r.data.bishopId) || (b && (bishops.has(b.id) || bishops.has(b.referenceId)))) users.add(r.userId);
+  }
+  for (const [den, g] of Object.entries(state.chairDenominations || {})) if (g === group) denominations.add(den);
+  return { group, records, users, bishops, denominations };
+}
+// What a chairman may ask the site to do, and only for his group. Returns the payload to use
+// (names and roles cannot be changed by a chairman) or throws with the reason.
+const CHAIR_NO = "Only the office can do this. Please contact the office.";
+export function chairPayload(state, references, chair, name, payload) {
+  const scope = groupScope(state, references, chair.group);
+  const mine = (userId) => { if (!userId || !scope.users.has(String(userId))) throw Error("This person is not in your group. Please contact the office."); };
+  const record = (id) => { if (!id || !scope.records.has(String(id))) throw Error("This record is not in your group. Please contact the office."); };
+  const p = { ...payload };
+  switch (name) {
+    case "officeEdit": {
+      mine(p.userId);
+      const data = { ...(p.data || {}) };
+      for (const k of ["firstName", "lastName", "name", "role", "referenceId"]) delete data[k];
+      return { ...p, data };
+    }
+    case "editReference": {
+      record(p.referenceId);
+      const fields = { ...(p.fields || {}) };
+      for (const k of ["name", "role"]) delete fields[k];
+      return { ...p, fields };
+    }
+    case "setStatus":
+      mine(p.userId);
+      if (!["confirmed", "unclaimed"].includes(p.status)) throw Error(CHAIR_NO);
+      return p;
+    case "assignBishop": case "markPaid": case "reviewPayment": case "choosePhoto": case "linkRecord": case "notSamePerson": case "officeSubmit":
+      mine(p.userId);
+      return p;
+    case "reviewPhoto":
+      record(p.referenceId);
+      return p;
+    case "movePastors": {
+      const moves = Array.isArray(p.moves) ? p.moves : [];
+      for (const m of moves) { const id = String(m?.id || ""); if (id.startsWith("new:")) mine(id.slice(4)); else record(id); }
+      return p;
+    }
+    case "answerTransfer": {
+      for (const id of p.ids || []) {
+        const t = (state.transfers || []).find((x) => x.id === id);
+        if (!t) throw Error("That request could not be found.");
+        if (String(t.personId).startsWith("new:")) mine(String(t.personId).slice(4)); else record(t.personId);
+      }
+      return p;
+    }
+    case "offerChair": case "cancelChair":
+      return p;
+    case "groupDenomination":
+      if (p.op !== "add" && !scope.denominations.has(String(p.name || ""))) throw Error("This denomination is not in your group. Please contact the office.");
+      return { ...p, group: chair.group };
+    default:
+      throw Error(CHAIR_NO);
+  }
+}
+// What a chairman sees: the office's view of his own group only.
+export function chairView(view, state, references, chair, actorId) {
+  const scope = groupScope(state, references, chair.group);
+  const inUsers = (id) => scope.users.has(id) || id === actorId;
+  const inRecord = (id) => scope.records.has(id);
+  const keep = (o) => Object.fromEntries(Object.entries(o || {}).filter(([id]) => inRecord(id)));
+  return {
+    ...view,
+    profiles: view.profiles.filter((p) => inUsers(p.id)),
+    registrations: view.registrations.filter((r) => inUsers(r.userId)),
+    rosters: view.rosters.filter((x) => scope.bishops.has(x.bishopId)),
+    audit: view.audit.filter((a) => a.actor === actorId),
+    transfers: (view.transfers || []).filter((t) => String(t.personId).startsWith("new:") ? inUsers(String(t.personId).slice(4)) : inRecord(t.personId)),
+    directory: (view.directory || []).filter((p) => p.id.startsWith("new:") ? inUsers(p.id.slice(4)) : inRecord(p.id)),
+    contacts: keep(view.contacts),
+    overrides: { ...publicOverlay(state).overrides, ...keep(view.overrides) },
+    extraReferences: (view.extraReferences || []).filter((x) => inRecord(x.id) || !Object.keys(x).some((k) => PRIVATE_DATA.includes(k))),
+    chair: { group: chair.group, denominations: [...scope.denominations].sort(), handover: (state.chairHandovers || []).find((h) => h.group === chair.group && h.status === "waiting") || null,
+      bishops: groupBishopChoices(state, references, chair.group, actorId) },
+  };
+}
+// The bishops of a group with an account, who could take over as chairman.
+function groupBishopChoices(state, references, group, except) {
+  const scope = groupScope(state, references, group);
+  return state.profiles.filter((p) => p.id !== except && p.role === "bishop" && p.bishopApproved && !p.blocked && p.referenceId && scope.bishops.has(p.referenceId))
+    .map((p) => ({ userId: p.id, name: p.name || "" })).sort((a, b) => a.name.localeCompare(b.name));
+}
+// Ticks the Chairman box on a group's card (and clears it on the others in that group).
+export function setChairman(state, group, rosterId) {
+  const structure = structuredClone(state.pageStructure || ORDER_STRUCTURE);
+  let found = false;
+  for (const g of structure.groups || []) for (const o of g.organisations || []) for (const x of o.directoryGroups || []) {
+    if (x.name !== group) continue;
+    for (const c of cardsOf(x)) { if (c.rosterId === rosterId) { c.chairman = true; found = true; } else delete c.chairman; }
+  }
+  if (!found) throw Error("That bishop is not on this group's page.");
+  state.pageStructure = structure;
 }

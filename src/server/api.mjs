@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, earlierConfirmDates, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
+import { chairAccounts, chairGroupFor, chairPayload, chairView, isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, earlierConfirmDates, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { verifyWebhook, codeOf, shape } from './email-log.mjs';
@@ -54,6 +54,36 @@ const blockedResponse = (config) => new Response('Service Unavailable', { status
   'Set-Cookie': `${BLOCK_COOKIE}=1; HttpOnly; SameSite=Lax; Path=/; Max-Age=315360000${config.secure ? '; Secure' : ''}` } });
 export function createApi({ pool, config, auth, storage, mailer, outbox = null, emailLog = null, fetcher = fetch, logger = console }) {
   let publicCache = { at: 0, value: null };
+  // Office, 13 Dec: group chairmen. Their emails may use the office door (at /group/); once
+  // signed in, each does the office's everyday work for his own group only.
+  let chairsAt = 0;
+  async function refreshChairs() {
+    if (Date.now() - chairsAt < 30000 && config.chairEmails) return;
+    const state = await transaction(pool, conn => readState(conn));
+    const ids = chairAccounts(state).map(c => c.userId);
+    const emails = new Set();
+    for (const id of ids) { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]); if (u?.email) emails.add(u.email); }
+    config.chairEmails = emails; chairsAt = Date.now();
+  }
+  // A handover offered: the bishop asked is emailed; accepted: the office is told.
+  async function tellChair(state, name) {
+    const h = (state.chairHandovers || []).filter(x => name === 'offerChair' ? x.status === 'waiting' : x.status === 'accepted').sort((a, b) => String(b.decidedAt || b.at).localeCompare(String(a.decidedAt || a.at)))[0];
+    if (!h) return;
+    const nameOf = id => state.profiles.find(p => p.id === id)?.name || 'a bishop';
+    const site = config.origin || 'https://kuriakecastle.org';
+    if (name === 'offerChair') {
+      const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [h.to]);
+      if (!u?.email) return;
+      const text = `Bishop ${nameOf(h.from)} would like you to take over as chairman of ${h.group} on Kuriake Castle.\n\nPlease sign in to Kuriake Castle (${site}) and choose Accept or Decline on your page.`;
+      await mailer.sendMail(brandedMail({ from: config.from, to: u.email, subject: `You are asked to be chairman of ${h.group}`, text: `Dear Bishop,\n\n${text}\n\nKuriake Castle`, html: `<p style="margin:0 0 12px">Dear Bishop,</p><p style="margin:0 0 12px">Bishop ${esc(nameOf(h.from))} would like you to take over as chairman of <b>${esc(h.group)}</b> on Kuriake Castle.</p><p style="margin:0 0 18px">Please sign in to Kuriake Castle and choose <b>Accept</b> or <b>Decline</b> on your page.</p><p style="margin:0">Kuriake Castle</p>` }));
+    } else for (const to of config.admins) {
+      await mailer.sendMail(brandedMail({ from: config.from, to, subject: `New chairman of ${h.group}: Bishop ${nameOf(h.to)}`, text: `Bishop ${nameOf(h.to)} has accepted the handover from Bishop ${nameOf(h.from)} and is now chairman of ${h.group} on Kuriake Castle. They now have the group's office access at /group/; Bishop ${nameOf(h.from)} no longer has it.\n\nKuriake Castle`, html: `<p style="margin:0 0 12px">Bishop ${esc(nameOf(h.to))} has accepted the handover from Bishop ${esc(nameOf(h.from))} and is now chairman of <b>${esc(h.group)}</b> on Kuriake Castle.</p><p style="margin:0 0 18px">They now have the group's office access; Bishop ${esc(nameOf(h.from))} no longer has it.</p><p style="margin:0">Kuriake Castle</p>` }));
+    }
+    chairsAt = 0;
+  }
+  // What a chairman may reach. Anything else (settings, accounts, emails, keys, ...) is refused.
+  const CHAIR_PATHS = new Set(['/api/registration/auth/me', '/api/registration/auth/signout', '/api/registration/snapshot', '/api/registration/action', '/api/registration/upload', '/api/registration/references', '/api/registration/views', '/api/registration/support']);
+  const chairMayUse = (path, method) => path.startsWith('/api/registration/media') || (CHAIR_PATHS.has(path) && !(path === '/api/registration/views' && method === 'GET'));
   let paymentRate = { at: 0, value: 0 };
   const keys = createKeyService({ pool, config, storage });
   const management = createManagementApi({ pool, config, storage, keys, people, invalidate: () => { publicCache.at = 0; } });
@@ -728,6 +758,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         return json(session.actor, 200, { 'Set-Cookie': sessionCookie(config, session.token, session.maxAge, false) });
       }
       if (path === '/api/registration/auth/request' && method === 'POST') {
+        await refreshChairs();
         const { email, mode, entrance, church } = await jsonBody(request);
         const address = emailAddress(email);
         if (mode !== 'office' && blockMatch(await transaction(pool, conn => readState(conn)), { email: address }).block) return blockedResponse(config);
@@ -772,6 +803,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         return json(publicCache.value, 200, { 'Cache-Control': 'public, max-age=30' });
       }
       if (path === '/api/registration/auth/verify' && method === 'POST') {
+        await refreshChairs();
         const { email, token, mode, remember } = await jsonBody(request);
         const session = await auth.verifyCode(emailAddress(email), token, ['signin', 'office'].includes(mode) ? mode : 'signup', remember === true);
         await auth.signOut(request);
@@ -813,11 +845,15 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         await applySettings(config, pool);
         return json({ ok: true });
       }
-      const actor = await auth.actor(request);
+      let actor = await auth.actor(request);
       if (actor && !actor.office) {
         const st = await transaction(pool, conn => readState(conn));
         if (st.profiles.some(p => p.id === actor.id && p.blocked) || blockMatch(st, { email: actor.email }).block) return blockedResponse(config);
+        // A chairman signed in at the office door works as the office for his own group.
+        const chair = actor.officeDoor ? chairGroupFor(st, actor.id) : null;
+        if (chair) actor = { ...actor, office: true, chair: chair.group };
       }
+      if (actor?.chair && !chairMayUse(path, method)) throw new HttpError(403, 'Only the office can do this. Please contact the office.');
       if (path === '/api/registration/auth/me' && method === 'GET') return json(actor);
       // Portraits on the public directory may be fetched without a session; the media route checks each one.
       if (!actor && !path.startsWith('/api/registration/media')) throw new HttpError(401, 'Please sign in again.');
@@ -998,14 +1034,15 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       if (path === '/api/registration/keys/revoke' && method === 'POST') return json(await keys.revoke(actor, (await jsonBody(request)).id));
       if (path === '/api/registration/snapshot' && method === 'GET') {
         const state = await transaction(pool, conn => readState(conn));
-        const view = visibleState(state, actor, references, people);
+        let view = visibleState(state, actor, references, people);
+        if (actor.chair) view = chairView(view, state, people, { group: actor.chair }, actor.id);
         const early = groupDates(state);
         if (early.size) view.registrations = view.registrations.map(r => early.has(r.userId) ? { ...r, confirmBy: { at: early.get(r.userId) } } : r);
         if (!actor.office) {
           // Payment evidence is available only to its owner and the office.
           view.registrations = view.registrations.map(r => r.userId === actor.id ? r : { ...r, proof: undefined });
         }
-        return json({ ...view, rosterVersion: actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office ? { photoProgress: photoProgress(state, people), emailsWaiting: outbox ? await outbox.waiting().catch(() => null) : null } : {}), office: actor.office, payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
+        return json({ ...view, rosterVersion: actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office && !actor.chair ? { photoProgress: photoProgress(state, people), emailsWaiting: outbox ? await outbox.waiting().catch(() => null) : null } : {}), office: actor.office, payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
       }
       if (path === '/api/registration/communication/send' && method === 'POST') {
         // A broadcast from the office to everyone, all bishops, all pastors, or chosen people.
@@ -1074,8 +1111,15 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           }
           if (name === 'approveBishop' && payload.referenceId && !references.some(r => r.id === payload.referenceId))
             throw new HttpError(400, 'Choose a listed bishop reference.');
-          let after;
-          try { after = applyAction(before, actor, name, payload, undefined, people); }
+          let after, acting = payload;
+          if (actor.chair) {
+            const chair = chairGroupFor(before, actor.id);
+            if (chair?.group !== actor.chair) throw new HttpError(403, 'You are no longer the chairman of this group.');
+            try { acting = chairPayload(before, people, chair, name, payload); } catch (error) { throw new HttpError(403, error.message); }
+          }
+          // A handover is the chairman's own step, not the office's.
+          const by = actor.chair && ['offerChair', 'cancelChair'].includes(name) ? { ...actor, office: false } : actor;
+          try { after = applyAction(before, by, name, acting, undefined, people); }
           catch (error) { if (error?.code === BLOCKED) throw error; throw new HttpError(400, error.message); }
           standing = newlyStanding(before, after);
           for (const r of standing) r.standingMailAt = new Date().toISOString();
@@ -1105,6 +1149,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         }
         sendSubmitNotices({ newBishop, newPastor, missing: name === 'submit' ? null : missing });
         if (standing.length) tellStanding(standingState, standing).catch(() => {});
+        if (['offerChair', 'acceptChair'].includes(name) && standingState) tellChair(standingState, name).catch(error => logger.error?.('chairman email failed:', error?.message || error));
         if (['movePastors', 'requestPastors', 'answerTransfer'].includes(name) && standingState) tellMoves(standingState, standingState.audit.at(-1)?.detail || {}).catch(error => logger.error?.('pastor-move email failed:', error?.message || error));
         if (['submit', 'update', 'officeEdit', 'choosePhoto', 'approveBishop'].includes(name)) autoPhoto.queue(); // the photo is checked and edited in the background (19 Nov)
         publicCache.at = 0; // office edits and pauses show on the public page at once

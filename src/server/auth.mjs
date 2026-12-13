@@ -60,6 +60,9 @@ export async function rateLimit(pool, config, key, limit, period, now = Date.now
   if (!allowed) throw new HttpError(429, 'Too many attempts. Please wait before trying again.');
 }
 export function createAuth({ pool, config, mailer }) {
+  // Office, 13 Dec: group chairmen also sign in through the office door (at /group/); what
+  // they may do there is decided by the API, for their own group only.
+  const officeDoor = (email) => config.admins.includes(email) || Boolean(config.chairEmails?.has(email));
   // Twelve hours by default; thirty days when the person asks to stay signed in on this device.
   const SESSION_MS = 43200000, REMEMBER_MS = 30 * 86400000;
   // A session remembers which door it came through: only a sign-in made at
@@ -68,8 +71,8 @@ export function createAuth({ pool, config, mailer }) {
   const createSession = async (conn, user, remember = false, office = false) => {
     const token = randomBytes(32).toString('hex'), ttl = remember ? REMEMBER_MS : SESSION_MS;
     await conn.execute('INSERT INTO dr_sessions (token_hash,user_id,expires_at) VALUES (?,?,?)', [digest(config.secret, `session:${token}`), user.id, Date.now() + ttl]);
-    const isOffice = office && config.admins.includes(user.email);
-    return { actor: { ...user, office: isOffice }, token: isOffice ? `o.${token}` : token, maxAge: Math.floor(ttl / 1000) };
+    const isOffice = office && config.admins.includes(user.email), door = office && officeDoor(user.email);
+    return { actor: { ...user, office: isOffice, officeDoor: door }, token: door ? `o.${token}` : token, maxAge: Math.floor(ttl / 1000) };
   };
   const parseSession = (request) => {
     const raw = sessionToken(request);
@@ -108,7 +111,7 @@ export function createAuth({ pool, config, mailer }) {
       return { ok: true };
     },
     async requestCode(email, origin = config.origin, mode = 'signup', brand = '', ownName = false) {
-      if (mode === 'office' && !config.admins.includes(email)) throw new HttpError(403, 'This email does not have access to this site.');
+      if (mode === 'office' && !officeDoor(email)) throw new HttpError(403, 'This email does not have access to this site.');
       if (mode === 'reset') {
         if (!(await hasAccount(email))) throw new HttpError(404, 'Sorry, this email is not recognised. Please create an account.');
       } else mode = await effectiveMode(email, mode);
@@ -137,7 +140,7 @@ export function createAuth({ pool, config, mailer }) {
     },
     async verifyCode(email, code, mode = 'signup', remember = false) {
       // Office sign-ins always need the emailed code, whatever the member setting is.
-      if (mode === 'office' && !config.admins.includes(email)) throw new HttpError(403, 'This email does not have access to this site.');
+      if (mode === 'office' && !officeDoor(email)) throw new HttpError(403, 'This email does not have access to this site.');
       mode = await effectiveMode(email, mode);
       // Every path needs the emailed code: nobody reaches the form on an email alone.
       const open = false;
@@ -271,7 +274,7 @@ export function createAuth({ pool, config, mailer }) {
       const session = parseSession(request);
       if (!session) return null;
       const [[user]] = await pool.execute('SELECT u.id,u.email FROM dr_sessions s JOIN dr_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?', [digest(config.secret, `session:${session.token}`), Date.now()]);
-      return user ? { ...user, office: session.office && config.admins.includes(user.email) } : null;
+      return user ? { ...user, office: session.office && config.admins.includes(user.email), officeDoor: session.office } : null;
     },
     async signOut(request) {
       const session = parseSession(request);

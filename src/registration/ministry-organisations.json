@@ -26,7 +26,8 @@
                   "bishop": true,
                   "role": "UD Africa Chairman",
                   "consecrated": "2017",
-                  "country": "Mozambique"
+                  "country": "Mozambique",
+                  "chairman": true
                 },
                 {
                   "name": "Christos Isaac Abbey",
@@ -587,7 +588,8 @@
                   "title": "Bishop",
                   "image": "assets/organisations/people/samuel-baidoo.webp",
                   "bishop": true,
-                  "role": "UD Ghana West"
+                  "role": "UD Ghana West",
+                  "chairman": true
                 },
                 {
                   "name": "Abraham Nii Ayi Aryee",
@@ -774,7 +776,8 @@
                   "image": "assets/organisations/people/fred-ansah-quartey.webp",
                   "bishop": true,
                   "role": "UD Ghana East",
-                  "consecrated": "2019"
+                  "consecrated": "2019",
+                  "chairman": true
                 },
                 {
                   "name": "Kudzo Jonathan Sewornuku Bekui",
@@ -844,7 +847,8 @@
                   "image": "assets/organisations/people/kwabena-asare-asamoa.webp",
                   "bishop": true,
                   "role": "UD Ghana Central",
-                  "consecrated": "2019"
+                  "consecrated": "2019",
+                  "chairman": true
                 },
                 {
                   "name": "Kofi Hene Asare",
@@ -1129,7 +1133,8 @@
                   "image": "assets/organisations/people/steve-poku.webp",
                   "bishop": true,
                   "role": "UD Europe Chairman",
-                  "consecrated": "2022"
+                  "consecrated": "2022",
+                  "chairman": true
                 },
                 {
                   "name": "Kwame Adu-Gyamfi",
@@ -1253,7 +1258,8 @@
                   "image": "assets/organisations/people/kodwo-orleans-lindsay-759c1029.webp",
                   "bishop": true,
                   "role": "UD North America Chairman",
-                  "consecrated": "2024"
+                  "consecrated": "2024",
+                  "chairman": true
                 },
                 {
                   "name": "Norman Kwadwo Darkwa",
@@ -1296,7 +1302,8 @@
                   "image": "assets/organisations/people/joel-obuobisa.webp",
                   "bishop": true,
                   "role": "United Islands Chairman",
-                  "consecrated": "2012"
+                  "consecrated": "2012",
+                  "chairman": true
                 },
                 {
                   "name": "John Yaw Frimpong",
@@ -1339,7 +1346,8 @@
                   "image": "assets/organisations/people/toss-mills-odoi.webp",
                   "bishop": true,
                   "role": "United Jesus Chairman",
-                  "consecrated": "2017"
+                  "consecrated": "2017",
+                  "chairman": true
                 },
                 {
                   "name": "Courage Kwami Ahedor",
@@ -1463,7 +1471,8 @@
                   "image": "assets/organisations/people/ernest-addai-duah-ab3bae6c.webp",
                   "bishop": true,
                   "role": "Eschatos Chairman",
-                  "consecrated": "2020"
+                  "consecrated": "2020",
+                  "chairman": true
                 },
                 {
                   "name": "Maxwell Agyei-Manu",
@@ -1667,7 +1676,8 @@
                   "image": "assets/organisations/people/joshua-heward-mills-2.webp",
                   "role": "First Love Chairman",
                   "consecrated": "2019",
-                  "hideChurch": true
+                  "hideChurch": true,
+                  "chairman": true
                 },
                 {
                   "name": "Thaddeus Gyabaah Boadi",
