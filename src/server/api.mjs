@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { brandedMail } from './mail.mjs';
 import { ENQUIRY_KINDS } from '../registration/castle-events.mjs';
 import { createAutoPhoto, testGeminiKey } from './auto-photo.mjs';
-import { chairAccounts, chairGroupFor, chairPayload, chairView, isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, earlierConfirmDates, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
+import { chairAccounts, chairGroupFor, chairPayload, chairView, groupScope, isTestEmail, applyAction, visibleState, publicRoll, attireExample, publicOverlay, officeRemoved, broadcastRecipients, BROADCAST_AUDIENCES, signupOf, pauseFor, SIGNUP_PAUSED, feesOf, bishopKeyed, titleFor, inGoodStanding, claimDeadlines, claimDeadline, applyDueChanges, structureConflicts, catalogOf, directoryPeople, earlierConfirmDates, isArchbishop, newBishopWaiting, blockMatch, BLOCKED, normalName } from '../registration/model.mjs';
 import { canonicalPersonName } from '../registration/name-corrections.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { verifyWebhook, codeOf, shape } from './email-log.mjs';
@@ -29,6 +29,12 @@ const contacts = JSON.parse(await readFile(new URL('../../data/reference-contact
 const rosterFile = await readFile(new URL('../registration/reference-people.json', import.meta.url), 'utf8');
 const referencePeople = JSON.parse(rosterFile);
 const rosterVersion = createHash('sha256').update(rosterFile).digest('hex');
+// A handover waiting for this bishop to accept (office, 13 Dec).
+const chairOfferFor = (state, id) => {
+  const h = (state.chairHandovers || []).find(x => x.status === 'waiting' && x.to === id);
+  return h ? { id: h.id, group: h.group, fromName: state.profiles.find(p => p.id === h.from)?.name || '' } : null;
+};
+const chairRosterVersion = (group) => `${rosterVersion}.chair.${createHash('sha256').update(group).digest('hex').slice(0, 12)}`;
 const people = referencePeople.map(p => ({ ...p, ...(contacts[p.id] || {}) }));
 const references = people.filter(p => p.role === 'bishop');
 export { readBody } from './api-body.mjs';
@@ -70,14 +76,13 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     const h = (state.chairHandovers || []).filter(x => name === 'offerChair' ? x.status === 'waiting' : x.status === 'accepted').sort((a, b) => String(b.decidedAt || b.at).localeCompare(String(a.decidedAt || a.at)))[0];
     if (!h) return;
     const nameOf = id => state.profiles.find(p => p.id === id)?.name || 'a bishop';
-    const site = config.origin || 'https://kuriakecastle.org';
     if (name === 'offerChair') {
       const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [h.to]);
       if (!u?.email) return;
-      const text = `Bishop ${nameOf(h.from)} would like you to take over as chairman of ${h.group} on Kuriake Castle.\n\nPlease sign in to Kuriake Castle (${site}) and choose Accept or Decline on your page.`;
+      const text = `Bishop ${nameOf(h.from)} would like you to take over as chairman of ${h.group} on Kuriake Castle.\n\nPlease sign in to Kuriake Castle and choose Accept or Decline on your page.`;
       await mailer.sendMail(brandedMail({ from: config.from, to: u.email, subject: `You are asked to be chairman of ${h.group}`, text: `Dear Bishop,\n\n${text}\n\nKuriake Castle`, html: `<p style="margin:0 0 12px">Dear Bishop,</p><p style="margin:0 0 12px">Bishop ${esc(nameOf(h.from))} would like you to take over as chairman of <b>${esc(h.group)}</b> on Kuriake Castle.</p><p style="margin:0 0 18px">Please sign in to Kuriake Castle and choose <b>Accept</b> or <b>Decline</b> on your page.</p><p style="margin:0">Kuriake Castle</p>` }));
     } else for (const to of config.admins) {
-      await mailer.sendMail(brandedMail({ from: config.from, to, subject: `New chairman of ${h.group}: Bishop ${nameOf(h.to)}`, text: `Bishop ${nameOf(h.to)} has accepted the handover from Bishop ${nameOf(h.from)} and is now chairman of ${h.group} on Kuriake Castle. They now have the group's office access at /group/; Bishop ${nameOf(h.from)} no longer has it.\n\nKuriake Castle`, html: `<p style="margin:0 0 12px">Bishop ${esc(nameOf(h.to))} has accepted the handover from Bishop ${esc(nameOf(h.from))} and is now chairman of <b>${esc(h.group)}</b> on Kuriake Castle.</p><p style="margin:0 0 18px">They now have the group's office access; Bishop ${esc(nameOf(h.from))} no longer has it.</p><p style="margin:0">Kuriake Castle</p>` }));
+      await mailer.sendMail(brandedMail({ from: config.from, to, subject: `New chairman of ${h.group}: Bishop ${nameOf(h.to)}`, text: `Bishop ${nameOf(h.to)} has accepted the handover from Bishop ${nameOf(h.from)} and is now chairman of ${h.group} on Kuriake Castle. They now have the group's office access; Bishop ${nameOf(h.from)} no longer has it.\n\nKuriake Castle`, html: `<p style="margin:0 0 12px">Bishop ${esc(nameOf(h.to))} has accepted the handover from Bishop ${esc(nameOf(h.from))} and is now chairman of <b>${esc(h.group)}</b> on Kuriake Castle.</p><p style="margin:0 0 18px">They now have the group's office access; Bishop ${esc(nameOf(h.from))} no longer has it.</p><p style="margin:0">Kuriake Castle</p>` }));
     }
     chairsAt = 0;
   }
@@ -783,7 +788,17 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         // The office gets every record; everyone else never sees the people the
         // office deleted or hid (office, 29 Nov).
         const asked = url.searchParams.get('version');
-        if ((await auth.actor(request))?.office)
+        const who = await auth.actor(request);
+        // A chairman gets the records of his own group only (office, 13 Dec).
+        if (who && !who.office && who.officeDoor) {
+          const st = await transaction(pool, conn => readState(conn));
+          const chair = chairGroupFor(st, who.id);
+          if (chair) {
+            const scope = groupScope(st, people, chair.group);
+            return json({ rosterVersion: chairRosterVersion(chair.group), referencePeople: referencePeople.filter(p => scope.records.has(p.id)) }, 200, { 'Cache-Control': 'no-store' });
+          }
+        }
+        if (who?.office)
           return json({ rosterVersion, referencePeople }, 200, asked === rosterVersion ? { 'Cache-Control': 'private, max-age=31536000, immutable' } : { 'Cache-Control': 'no-store' });
         const pub = await publicRoster();
         return json({ rosterVersion: pub.version, referencePeople: pub.people }, 200, asked === pub.version ? { 'Cache-Control': 'public, max-age=31536000, immutable' } : { 'Cache-Control': 'no-store' });
@@ -1042,7 +1057,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
           // Payment evidence is available only to its owner and the office.
           view.registrations = view.registrations.map(r => r.userId === actor.id ? r : { ...r, proof: undefined });
         }
-        return json({ ...view, rosterVersion: actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office && !actor.chair ? { photoProgress: photoProgress(state, people), emailsWaiting: outbox ? await outbox.waiting().catch(() => null) : null } : {}), office: actor.office, payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
+        return json({ ...view, rosterVersion: actor.chair ? chairRosterVersion(actor.chair) : actor.office ? rosterVersion : (await publicRoster(state)).version, ...(actor.office && !actor.chair ? { photoProgress: photoProgress(state, people), emailsWaiting: outbox ? await outbox.waiting().catch(() => null) : null } : {}), office: actor.office, ...(actor.office ? {} : { chairOffer: chairOfferFor(state, actor.id) }), payment: config.momo, paystackKey: config.paystackPublic, publicDirectory: config.publicDirectory, publicPhotos: config.publicPhotos });
       }
       if (path === '/api/registration/communication/send' && method === 'POST') {
         // A broadcast from the office to everyone, all bishops, all pastors, or chosen people.

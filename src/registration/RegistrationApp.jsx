@@ -560,6 +560,7 @@ function Dialog({ title, onClose, onPrev, onNext, onBack, backLabel, children })
 }
 export default function RegistrationApp({
   office = false,
+  group = false, // the group chairmen's page, /group/ (office, 13 Dec)
   browse = false,
   directoryDemo: showDirectoryDemo = false,
   signup = false,
@@ -578,7 +579,7 @@ export default function RegistrationApp({
   const openSignup = typeof signup === "string" || Boolean(churchConfig && signup);
   // Members sign in with their email; only the office and the browse-only
   // directory sit behind an access code.
-  const gated = office;
+  const gated = office && !group; // chairmen sign in with their own email, no office code
   const hero = !office && !browse && !signup;
   api.setDoor(office); // the server reads the member or office session cookie accordingly
   const [theme, setTheme] = useState("light"),
@@ -796,14 +797,15 @@ export default function RegistrationApp({
     (r) => r.year === Number(year),
   );
   // Office navigation: seven tabs. People, Review and Settings hold a switch for their pages.
-  const SUBS = {
+  const chair = office ? state?.chair || null : null; // a group chairman (office, 13 Dec)
+  const SUBS = chair ? { Directory: ["Directory"], Review: ["Unclaimed", "Payments"], Settings: [] } : {
     Directory: ["Directory", "Existing records", "Past years", "Pastor lists"],
     Review: ["Approvals", "Unclaimed", "Payments", "Conflicts"],
     Settings: [...(api.settingsAvailable ? ["Settings"] : []), ...(api.apiKeysAvailable ? ["Accounts", "API keys"] : [])],
   };
   const SUB_LABEL = { Directory: "Roll of Good Standing", "Existing records": "Existing Records", "Past years": "Past Years", "Pastor lists": "Pastor Lists", "API keys": "API Keys" };
   const [sub, setSub] = useState({}); // which page is open inside People, Review and Settings
-  const nav = office
+  const nav = chair ? ["Directory", "Review", "My group"] : office
     ? ["Dashboard", "To do", "Directory", "Photo tasks", "Review", "Data", "Communication", ...(api.emailLogAvailable ? ["Emails"] : []), ...(api.viewLogAvailable ? ["Who looked"] : []), "Denominations", "Bishops & Pastors pages", ...(SUBS.Settings.length ? ["Settings"] : [])]
     : [
         "Registration",
@@ -1025,6 +1027,7 @@ export default function RegistrationApp({
       ) : !actor ? (
         <Account
           office={office}
+          group={group}
           signup={signup}
           run={run}
           busy={busy}
@@ -1042,8 +1045,8 @@ export default function RegistrationApp({
           {error ? <><p>Your workspace could not be opened.</p><button type="button" className="reg-primary" onClick={() => run(refresh)}>Try again</button></> : "Opening your workspace…"}
         </div>
       ) : office && !isOffice ? (
-        <Empty title="Office access is required">
-          This account has not been assigned office access.
+        <Empty title={group ? "This page is for group chairmen" : "Office access is required"}>
+          {group ? "Your account is not the chairman of a group. Please contact the office." : "This account has not been assigned office access."}
         </Empty>
       ) : (
         churchConfig && !church.organization ?
@@ -1055,7 +1058,7 @@ export default function RegistrationApp({
         <div className={`reg-shell ${sidebarHidden ? "sidebar-collapsed" : ""}`}>
           <aside className="reg-sidebar">
             <span className="reg-eyebrow">
-              {office ? "Administration" : "Your workspace"}
+              {chair ? chair.group : office ? "Administration" : "Your workspace"}
             </span>
             <div className="reg-nav">
               {nav.map((n) => (
@@ -1084,12 +1087,12 @@ export default function RegistrationApp({
             </div>
             <div className="reg-side-note">
               <b>
-                {office
+                {chair ? `Chairman, ${chair.group}` : office
                   ? "Every bishop and pastor. Every year."
                   : profile?.name || `Welcome to ${fellowship ? fellowship.name : churchConfig?.name || "Kuriake Castle"}`}
               </b>
               <p>
-                {office
+                {chair ? "You can do everything for your group’s bishops and pastors, except deleting. For anything else, contact the office." : office
                   ? "Once registration is confirmed, the bishop or pastor appears in the directory. Unclaimed pastors remain under review."
                   : actor.email}
               </p>
@@ -1128,6 +1131,7 @@ export default function RegistrationApp({
                   <button type="button" className="reg-text" onClick={() => setTab("To do")}>Open To do →</button>
                 </div>
               )}
+              {tab === "Registration" && !office && state.chairOffer && <ChairOffer offer={state.chairOffer} perform={perform} />}
               {tab === "Registration" && (
                 <Participant
                   fixedRole={typeof signup === "string" ? signup : ""}
@@ -1146,7 +1150,7 @@ export default function RegistrationApp({
                   <div className="reg-page-heading">
                     <div>
                       <span className="reg-eyebrow">
-                        {office ? "KURIAKE CASTLE / OFFICE" : `${fellowship ? fellowship.name.toUpperCase() : churchConfig ? churchConfig.name.toUpperCase() : "KURIAKE CASTLE"} / YOUR MINISTRY`}
+                        {chair ? `KURIAKE CASTLE / ${chair.group.toUpperCase()}` : office ? "KURIAKE CASTLE / OFFICE" : `${fellowship ? fellowship.name.toUpperCase() : churchConfig ? churchConfig.name.toUpperCase() : "KURIAKE CASTLE"} / YOUR MINISTRY`}
                       </span>
                       <h1>
                         {view === "Directory"
@@ -1182,6 +1186,7 @@ export default function RegistrationApp({
                             History: "View previous registration years and activity.",
                             Communication: "Send an email to everyone, all bishops, all pastors, or selected people.",
                             Denominations: "Organisations, their denominations and logos, and the UD – OLGC groups.",
+                            "My group": "Your group’s denominations and their logos, and handing over to the next chairman.",
                             Accounts: "See who has created an account and when they last signed in.",
                             'Photo tasks': "See exactly which pastors need a photo or a replacement. Counts update after a saved upload, and refresh every 30 seconds.",
                             "API keys": "Create secure, read-only access for applications connected to Kuriake Castle.",
@@ -1204,6 +1209,7 @@ export default function RegistrationApp({
                       )}
                     </div>
                   </div>
+                  {tab === "My group" && chair && <ChairGroup state={state} actor={actor} perform={perform} run={run} />}
                   {tab === "Communication" && <Communication state={state} run={run} />}
                   {tab === "Emails" && office && <EmailLog run={run} />}
                   {tab === "Who looked" && office && <ViewLog run={run} />}
@@ -1664,7 +1670,7 @@ function CodeForm({ office, signup = false, mode = office ? "office" : signup ? 
 }
 // The landing page is only the castle and its name over the photograph; the
 // green Sign in button in the header opens the email form.
-function Account({ office, signup = false, run, busy, onActor, open = false, onClose, onSwitch, showVideo = true }) {
+function Account({ office, group = false, signup = false, run, busy, onActor, open = false, onClose, onSwitch, showVideo = true }) {
   const site = useContext(OrganizationSiteContext);
   const church = useContext(ChurchContext);
   const fellowship = useContext(FellowshipContext);
@@ -1681,9 +1687,9 @@ function Account({ office, signup = false, run, busy, onActor, open = false, onC
               src={`${base}/assets/brand/castle-logo-white.png`}
               alt=""
             />
-            <span className="reg-eyebrow">OFFICE ACCESS</span>
-            <h1>{sent ? "Check your email." : "Sign in to the office."}</h1>
-            <p>Use your approved office email. We’ll send you a sign-in code.</p>
+            <span className="reg-eyebrow">{group ? "GROUP CHAIRMEN" : "OFFICE ACCESS"}</span>
+            <h1>{sent ? "Check your email." : group ? "Sign in as chairman." : "Sign in to the office."}</h1>
+            <p>{group ? "Use the email of your bishop’s account. We’ll send you a sign-in code." : "Use your approved office email. We’ll send you a sign-in code."}</p>
           </div>
           <AccountForm office={office} run={run} busy={busy} onActor={onActor} />
         </>
@@ -3821,7 +3827,7 @@ function OfficeEditor({ registration: r, state, perform, actor }) {
           </select>}
         </label>
         {r.payment !== "verified" && <input className="reg-inline-input" placeholder="Payment note (e.g. cash, 12 Oct)" value={note} onChange={(e) => setNote(e.target.value)} />}
-        {!confirmDelete ? (
+        {state.chair ? null : !confirmDelete ? (
           <button type="button" className="reg-text danger" onClick={() => setConfirmDelete(true)}>Delete this registration</button>
         ) : (
           <span className="reg-confirm-inline">Delete {d.name}’s {r.year} registration? Their account stays.
@@ -3916,7 +3922,7 @@ function ReferenceEditor({ person: p, state, perform, actor }) {
         </label>
         {photoProblem && <small className="reg-error-text" role="alert">{photoProblem}</small>}
         <button type="button" className="reg-secondary" onClick={() => perform("hideReference", { referenceId: p.id, hidden: !hidden }, hidden ? "Shown on the public roll again." : "Hidden from the public roll.")}>{hidden ? "Show on public roll" : "Hide from public roll"}</button>
-        <button type="button" className={`reg-secondary ${deleted ? "" : "danger"}`} onClick={() => perform("deleteReference", { referenceId: p.id, deleted: !deleted }, deleted ? "Record restored." : "Record deleted from the directory.")}>{deleted ? "Restore record" : "Delete record"}</button>
+        {!state.chair && <button type="button" className={`reg-secondary ${deleted ? "" : "danger"}`} onClick={() => perform("deleteReference", { referenceId: p.id, deleted: !deleted }, deleted ? "Record restored." : "Record deleted from the directory.")}>{deleted ? "Restore record" : "Delete record"}</button>}
       </div>
       {open && form && (
         <div className="reg-fields reg-office-form">
@@ -5648,5 +5654,74 @@ function History({ state, records, office, actor, year, perform }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+// A group chairman's own page (office, 13 Dec): the group's denominations (add, rename,
+// change the logo) and handing over to the next chairman. Nothing here deletes.
+function ChairGroup({ state, actor, perform, run }) {
+  const chair = state.chair, catalog = catalogOf(state);
+  const [renaming, setRenaming] = useState(""), [to, setTo] = useState(""), [added, setAdded] = useState(""), [next, setNext] = useState(""), [logoBusy, setLogoBusy] = useState("");
+  const setLogo = (name, file) => { if (!file) return; setLogoBusy(name); run(async () => { const key = await api.upload(actor, file, "logo"); await perform("groupDenomination", { op: "logo", name, logo: key }, "Logo changed."); }).finally(() => setLogoBusy("")); };
+  return (
+    <div className="reg-settings-list reg-chair">
+      <section className="reg-chair-box">
+        <h3>Denominations in {chair.group}</h3>
+        {chair.denominations.length === 0 && <p className="reg-small">No denominations found for your group yet.</p>}
+        <ul className="reg-chair-list">
+          {chair.denominations.map((d) => (
+            <li key={d}>
+              <span className="reg-chair-logo"><DenominationLogo person={{ denomination: d }} catalog={catalog} /></span>
+              {renaming === d ? (
+                <form className="reg-chair-rename" onSubmit={(e) => { e.preventDefault(); perform("groupDenomination", { op: "rename", name: d, to: to.trim() }, "Name changed everywhere it is used.").then(() => setRenaming("")); }}>
+                  <input value={to} onChange={(e) => setTo(e.target.value)} aria-label={`New name for ${d}`} autoFocus />
+                  <button type="submit" className="reg-primary" disabled={!to.trim() || to.trim() === d}>Save</button>
+                  <button type="button" className="reg-text" onClick={() => setRenaming("")}>Cancel</button>
+                </form>
+              ) : (
+                <>
+                  <b>{d}</b>
+                  <button type="button" className="reg-text" onClick={() => { setRenaming(d); setTo(d); }}>Change name</button>
+                  <label className="reg-text reg-chair-upload">{logoBusy === d ? "Uploading…" : "Change logo"}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => setLogo(d, e.target.files?.[0])} /></label>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        <form className="reg-chair-add" onSubmit={(e) => { e.preventDefault(); perform("groupDenomination", { op: "add", name: added.trim(), near: chair.denominations }, "Denomination added.").then(() => setAdded("")); }}>
+          <input value={added} onChange={(e) => setAdded(e.target.value)} placeholder="New denomination’s name" aria-label="New denomination’s name" />
+          <button type="submit" className="reg-secondary" disabled={!added.trim()}>Add denomination</button>
+        </form>
+      </section>
+      <section className="reg-chair-box">
+        <h3>Hand over to the next chairman</h3>
+        {chair.handover ? (
+          <p>Waiting for <b>{chair.handover.toName}</b> to accept. He has been sent an email. <button type="button" className="reg-text" onClick={() => perform("cancelChair", {}, "Handover cancelled.")}>Cancel the handover</button></p>
+        ) : (
+          <>
+            <p className="reg-small">Choose a bishop of your group. He will be asked to accept; until he does, you stay the chairman. The office can also change the chairman.</p>
+            <div className="reg-chair-add">
+              <select value={next} onChange={(e) => setNext(e.target.value)} aria-label="Next chairman">
+                <option value="">Choose a bishop…</option>
+                {chair.bishops.map((b) => <option key={b.userId} value={b.userId}>{b.name}</option>)}
+              </select>
+              <button type="button" className="reg-secondary" disabled={!next} onClick={() => perform("offerChair", { userId: next }, "Handover sent. He will be asked to accept.")}>Hand over</button>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+// A bishop asked to take over as chairman of his group (office, 13 Dec).
+function ChairOffer({ offer, perform }) {
+  return (
+    <div className="reg-alert reg-chair-offer" role="status">
+      <p><b>{offer.fromName || "The chairman"}</b> would like you to take over as chairman of <b>{offer.group}</b>. As chairman you can look after your group’s bishops and pastors at kuriakecastle.org/group/.</p>
+      <div className="reg-chair-add">
+        <button type="button" className="reg-primary" onClick={() => perform("acceptChair", { id: offer.id }, `You are now the chairman of ${offer.group}.`)}>Accept</button>
+        <button type="button" className="reg-text" onClick={() => perform("declineChair", { id: offer.id }, "Declined.")}>Decline</button>
+      </div>
+    </div>
   );
 }
