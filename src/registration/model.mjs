@@ -3217,6 +3217,10 @@ export function chairPayload(state, references, chair, name, payload) {
     case "assignBishop": case "markPaid": case "reviewPayment": case "choosePhoto": case "linkRecord": case "notSamePerson": case "officeSubmit":
       mine(p.userId);
       return p;
+    case "claim": // confirming a pastor on his bishop's behalf
+      mine(p.userId);
+      if (p.rosterId) record(p.rosterId);
+      return p;
     case "reviewPhoto":
       record(p.referenceId);
       return p;

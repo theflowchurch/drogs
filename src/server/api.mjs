@@ -77,7 +77,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     }
   }
   // What a chairman may reach. Anything else (settings, accounts, emails, keys, ...) is refused.
-  const CHAIR_PATHS = new Set(['/api/registration/auth/me', '/api/registration/auth/signout', '/api/registration/snapshot', '/api/registration/action', '/api/registration/upload', '/api/registration/references', '/api/registration/views', '/api/registration/support']);
+  const CHAIR_PATHS = new Set(['/api/registration/auth/me', '/api/registration/auth/signout', '/api/registration/snapshot', '/api/registration/action', '/api/registration/upload', '/api/registration/references', '/api/registration/views', '/api/registration/support', '/api/registration/communication/send']);
   const chairMayUse = (path, method) => path.startsWith('/api/registration/media') || (CHAIR_PATHS.has(path) && !(path === '/api/registration/views' && method === 'GET'));
   let paymentRate = { at: 0, value: 0 };
   const keys = createKeyService({ pool, config, storage });
@@ -1057,7 +1057,15 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         if (!BROADCAST_AUDIENCES.includes(audience)) throw new HttpError(400, 'Choose who should receive it.');
         await rateLimit(pool, config, `broadcast:${actor.id}`, 20, 3600000);
         const state = await transaction(pool, conn => readState(conn));
-        const targets = broadcastRecipients(state, audience, Array.isArray(ids) ? ids.map(String) : [], people);
+        let targets = broadcastRecipients(state, audience, Array.isArray(ids) ? ids.map(String) : [], people);
+        // A chairman writes to his own group only, and signs it himself (office, 13 Dec).
+        let signOff = 'Kuriake Castle Office';
+        if (actor.chair) {
+          const scope = groupScope(state, people, actor.chair);
+          targets = targets.filter(t => t.original ? scope.records.has(t.id) : scope.users.has(t.id) && t.id !== actor.id);
+          const me = state.profiles.find(p => p.id === actor.id);
+          signOff = `${me?.name ? `Bishop ${me.name}` : 'The chairman'}\nChairman, ${actor.chair}\nKuriake Castle`;
+        }
         if (!targets.length) throw new HttpError(400, 'Nobody matches that audience yet.');
         // Each person gets their own email. Big audiences (the original data runs to
         // thousands) are delivered in the background so the request returns at once;
@@ -1065,7 +1073,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
         const deliver = async () => {
           let sent = 0, waiting = 0; const failed = [];
           for (const t of targets) {
-            try { const r = await mailer.sendMail(brandedMail({ from: config.from, to: t.email, subject: subj, text: `Dear ${t.name.split(' ')[0]},\n\n${text}\n\nKuriake Castle Office` })); if (r?.queued) waiting++; else sent++; }
+            try { const r = await mailer.sendMail(brandedMail({ from: config.from, to: t.email, ...(actor.chair ? { replyTo: actor.email } : {}), subject: subj, text: `Dear ${t.name.split(' ')[0]},\n\n${text}\n\n${signOff}` })); if (r?.queued) waiting++; else sent++; }
             catch (error) { failed.push(t.email); logger.error('broadcast failed for', t.email, error.message); }
           }
           await transaction(pool, async conn => {

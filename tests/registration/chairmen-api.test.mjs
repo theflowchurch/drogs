@@ -18,15 +18,16 @@ test('a chairman sees and changes his own group only; settings and other groups 
     const ud = { organization: 'United Denominations', country: 'Ghana', city: 'Accra', gender: 'male', title: 'Pastor' };
     await transaction(pool, async conn => {
       const before = await readState(conn, true), after = structuredClone(before), y = after.year;
-      after.profiles.push({ id: 'kw', role: 'bishop', name: 'Kwabena Asare Asamoa', referenceId: 'B116', bishopApproved: true }, { id: 'np', role: 'pastor', name: 'Yaw New' }, { id: 'xp', role: 'pastor', name: 'Esi Other' });
+      after.profiles.push({ id: 'kw', role: 'bishop', name: 'Kwabena Asare Asamoa', referenceId: 'B116', bishopApproved: true }, { id: 'np', role: 'pastor', name: 'Yaw New', email: 'np@example.com' }, { id: 'xp', role: 'pastor', name: 'Esi Other', email: 'xp@example.com' });
       after.registrations.push(
         { userId: 'kw', year: y, status: 'confirmed', payment: 'verified', submittedAt: '2026-12-01T10:00:00Z', data: { ...ud, role: 'bishop', title: 'Bishop', name: 'Kwabena Asare Asamoa', referenceId: 'B116' } },
         { userId: 'np', year: y, status: 'unclaimed', payment: 'verified', submittedAt: '2026-12-10T10:00:00Z', data: { ...ud, role: 'pastor', name: 'Yaw New', firstName: 'Yaw', lastName: 'New', bishopId: 'B116', phone: '+233200000001' } },
         { userId: 'xp', year: y, status: 'unclaimed', payment: 'verified', submittedAt: '2026-12-10T10:00:00Z', data: { ...ud, role: 'pastor', name: 'Esi Other', firstName: 'Esi', lastName: 'Other', bishopId: 'B69', phone: '+233200000002' } });
       await persistState(conn, before, after);
     });
+    const mails = [];
     let who = { id: 'kw', email: 'kw@example.com', office: false };
-    const api = createApi({ pool, config: configuration({ DB_HOST: 'localhost', DB_NAME: 'db', DB_USER: 'user', DB_PASSWORD: 'test', APP_URL: 'https://kuriakecastle.org', SESSION_SECRET: 'x'.repeat(64), ADMIN_EMAILS: 'office@example.com', SITE_ACCESS_CODE: '1234', ADMIN_ACCESS_CODE: 'admin-test-code', SMTP_HOST: 'smtp.example.com', SMTP_USER: 'user', SMTP_PASSWORD: 'test', SMTP_FROM: 'office@example.com', R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'private', R2_ACCESS_KEY_ID: 'test', R2_SECRET_ACCESS_KEY: 'test' }), auth: { actor: async () => who }, mailer: { sendMail: async () => ({}) }, fetcher: async () => ({ ok: false }) });
+    const api = createApi({ pool, config: configuration({ DB_HOST: 'localhost', DB_NAME: 'db', DB_USER: 'user', DB_PASSWORD: 'test', APP_URL: 'https://kuriakecastle.org', SESSION_SECRET: 'x'.repeat(64), ADMIN_EMAILS: 'office@example.com', SITE_ACCESS_CODE: '1234', ADMIN_ACCESS_CODE: 'admin-test-code', SMTP_HOST: 'smtp.example.com', SMTP_USER: 'user', SMTP_PASSWORD: 'test', SMTP_FROM: 'office@example.com', R2_ACCOUNT_ID: 'a'.repeat(32), R2_BUCKET: 'private', R2_ACCESS_KEY_ID: 'test', R2_SECRET_ACCESS_KEY: 'test' }), auth: { actor: async () => who }, mailer: { sendMail: async (m) => { mails.push(m); return {}; } }, fetcher: async () => ({ ok: false }) });
     const base = 'https://kuriakecastle.org/api/registration';
     let door = 'group';
     const get = path => api(new Request(`${base}/${path}`, { headers: { 'x-kc-door': door } }));
@@ -48,6 +49,11 @@ test('a chairman sees and changes his own group only; settings and other groups 
     assert.equal(np.data.phone, '+233200000009'); assert.equal(np.data.firstName, 'Yaw', 'the name stays');
     assert.equal(state.audit.at(-1).actor, 'kw', 'recorded as done by the chairman');
 
+    // Emails to his group only, signed by him, replies to him.
+    const sent = await api(new Request(`${base}/communication/send`, { method: 'POST', headers: { origin: 'https://kuriakecastle.org', 'content-type': 'application/json', 'x-kc-door': door }, body: JSON.stringify({ subject: 'Meeting', message: 'See you on Sunday.', audience: 'pastors' }) }));
+    assert.equal(sent.status, 200, await sent.clone().text());
+    assert.deepEqual(mails.map(m => m.to), ['np@example.com'], 'not the pastor of another group');
+    assert.match(mails[0].text, /Chairman, UD Ghana Central/); assert.equal(mails[0].replyTo, 'kw@example.com');
     // On his own pages he is a member as before, with a button to his group's administration.
     door = 'member';
     const own = await (await get('snapshot')).json();

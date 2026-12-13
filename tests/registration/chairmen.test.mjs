@@ -54,6 +54,8 @@ test('a chairman acts for his own group only, never deletes, and cannot change n
   chairPayload(s, refs, chair, 'movePastors', { moves: [{ id: 'P1', to: 'B69' }, { id: 'new:np', to: 'B69' }] });
   // Not his group.
   assert.throws(() => chairPayload(s, refs, chair, 'setStatus', { userId: 'xp', status: 'confirmed' }), /not in your group/);
+  assert.doesNotThrow(() => chairPayload(s, refs, chair, 'claim', { userId: 'np' }), 'confirms a pastor on his bishop\'s behalf');
+  assert.throws(() => chairPayload(s, refs, chair, 'claim', { userId: 'xp' }), /not in your group/);
   assert.throws(() => chairPayload(s, refs, chair, 'movePastors', { moves: [{ id: 'P2', to: 'B116' }] }), /not in your group/);
   assert.throws(() => chairPayload(s, refs, chair, 'groupDenomination', { op: 'rename', name: 'Primeiras Obras', to: 'X' }), /not in your group/);
   // Never: deleting, taking off the roll, settings and the like.
