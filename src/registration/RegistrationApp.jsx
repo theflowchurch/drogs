@@ -805,7 +805,7 @@ export default function RegistrationApp({
   };
   const SUB_LABEL = { Directory: "Roll of Good Standing", "Existing records": "Existing Records", "Past years": "Past Years", "Pastor lists": "Pastor Lists", "API keys": "API Keys" };
   const [sub, setSub] = useState({}); // which page is open inside People, Review and Settings
-  const nav = chair ? ["Directory", "Review", "Communication", "My group"] : office
+  const nav = chair ? ["Directory", "Review", "My group"] : office
     ? ["Dashboard", "To do", "Directory", "Photo tasks", "Review", "Data", "Communication", ...(api.emailLogAvailable ? ["Emails"] : []), ...(api.viewLogAvailable ? ["Who looked"] : []), "Denominations", "Bishops & Pastors pages", ...(SUBS.Settings.length ? ["Settings"] : [])]
     : [
         "Registration",

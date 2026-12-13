@@ -77,7 +77,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     }
   }
   // What a chairman may reach. Anything else (settings, accounts, emails, keys, ...) is refused.
-  const CHAIR_PATHS = new Set(['/api/registration/auth/me', '/api/registration/auth/signout', '/api/registration/snapshot', '/api/registration/action', '/api/registration/upload', '/api/registration/references', '/api/registration/views', '/api/registration/support', '/api/registration/communication/send']);
+  const CHAIR_PATHS = new Set(['/api/registration/auth/me', '/api/registration/auth/signout', '/api/registration/snapshot', '/api/registration/action', '/api/registration/upload', '/api/registration/references', '/api/registration/views', '/api/registration/support']); // Office, 13 Dec: chairmen do not send emails.
   const chairMayUse = (path, method) => path.startsWith('/api/registration/media') || (CHAIR_PATHS.has(path) && !(path === '/api/registration/views' && method === 'GET'));
   let paymentRate = { at: 0, value: 0 };
   const keys = createKeyService({ pool, config, storage });

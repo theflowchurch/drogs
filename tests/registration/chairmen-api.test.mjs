@@ -49,11 +49,10 @@ test('a chairman sees and changes his own group only; settings and other groups 
     assert.equal(np.data.phone, '+233200000009'); assert.equal(np.data.firstName, 'Yaw', 'the name stays');
     assert.equal(state.audit.at(-1).actor, 'kw', 'recorded as done by the chairman');
 
-    // Emails to his group only, signed by him, replies to him.
+    // Office, 13 Dec: chairmen cannot send emails.
     const sent = await api(new Request(`${base}/communication/send`, { method: 'POST', headers: { origin: 'https://kuriakecastle.org', 'content-type': 'application/json', 'x-kc-door': door }, body: JSON.stringify({ subject: 'Meeting', message: 'See you on Sunday.', audience: 'pastors' }) }));
-    assert.equal(sent.status, 200, await sent.clone().text());
-    assert.deepEqual(mails.map(m => m.to), ['np@example.com'], 'not the pastor of another group');
-    assert.match(mails[0].text, /Chairman, UD Ghana Central/); assert.equal(mails[0].replyTo, 'kw@example.com');
+    assert.equal(sent.status, 403);
+    assert.deepEqual(mails.filter(m => m.subject === 'Meeting'), [], 'no email sent');
     // On his own pages he is a member as before, with a button to his group's administration.
     door = 'member';
     const own = await (await get('snapshot')).json();
