@@ -3099,7 +3099,9 @@ export function directoryPeople(state, references, year = state.year) {
       country: d?.country || p.country,
       denomination: d?.denomination || p.denomination,
       // The office's "which photo" choice applies everywhere, not only on the public roll.
-      photo: p.photo || (p.image && !(registration?.displayPhoto === "upload" && registration?.photoByOffice) ? "" : d?.photo || draftPhotos.get(p.id) || ""),
+      // Office, 13 Dec: the same photo as the public roll, so a member's own upload copied onto
+      // their record does not hide our portrait in Admin.
+      photo: registration ? shownPhoto(registration, p).photo : p.photo || (p.image ? "" : draftPhotos.get(p.id) || ""),
       recorded: { email: state.contacts?.[p.id]?.email ?? p.email, phone: state.contacts?.[p.id]?.phone ?? p.phone },
       // Office, 29 Nov: a pastor is "claimed" only once their bishop confirmed them (a
       // sign-up still waiting is not), a bishop "registered" once they submitted.

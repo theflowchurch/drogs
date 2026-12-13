@@ -125,3 +125,10 @@ test('review reason codes stay valid and accepted attire is not a reason', () =>
   for (const r of Object.values(PHOTO_REVIEW)) for (const code of r.codes) assert.ok(PHOTO_REASONS[code]);
   assert.ok(!Object.values(PHOTO_REASONS).some(s => /grey suit|gray suit|clerical collar/i.test(s)));
 });
+test('13 Dec: Admin shows our portrait, not a member upload copied onto the record, as the public roll does', () => {
+  const s = { ...emptyState(), overrides: { P2: { photo: 'u2/portrait/own.webp' } }, profiles: [{ id: 'u2', role: 'pastor', referenceId: 'P2' }],
+    registrations: [{ userId: 'u2', year: 2027, status: 'confirmed', manual: true, data: { role: 'pastor', name: 'Flagged Person', referenceId: 'P2', organization: 'First Love', photo: 'u2/portrait/own.webp' } }] };
+  const row = directoryPeople(s, refs).find(p => p.id === 'P2');
+  assert.equal(row.photo, ''); assert.equal(row.image, 'old.jpg');
+  assert.equal(publicRoll(s, refs)[0].image, 'old.jpg');
+});
