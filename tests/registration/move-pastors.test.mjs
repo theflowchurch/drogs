@@ -198,3 +198,32 @@ test('14 Dec: Kevin Ataa Nii Sowah Mensah\'s sign-up moves off Kevin Mensah\'s r
   assert.equal(rows.find((p) => p.id === 'P2585').updated, true, 'Kevin Ataa Nii Sowah Mensah is the confirmed one');
   assert.equal(rows.find((p) => p.id === 'P2584').updated, false);
 });
+test('14 Dec: Rev. Eddie Adiamah\'s sign-up moves off Edward Adama Armah\'s record onto his own, with its details; Edward is UD', async () => {
+  const { syncRoll, directoryPeople } = await import('../../src/registration/model.mjs');
+  const ud = { organization: 'United Denominations', denomination: 'Qodesh City Church', country: 'Ghana', city: 'Accra' };
+  const more = [...refs, { id: 'B74', role: 'bishop', name: 'Glen Kwame Opoku', ...ud },
+    { id: 'P1078', role: 'pastor', name: 'Eddie Adiamah', title: 'Rev.', branch: 'Qodesh', yearAppointed: '2005', yearOrdained: '2012', gender: 'male', bishop: 'Glen Kwame Opoku', image: 'eddie.webp', ...ud },
+    { id: 'P1109', role: 'pastor', name: 'Edward Adama Armah', title: 'Pastor', branch: 'Tesano', yearAppointed: '2025', gender: 'female', bishop: 'Glen Kwame Opoku', image: 'edward.webp', ...ud }];
+  const eddie = 'c697ea45-593b-49f9-a6e3-dd80b988e671', edward = 'd72a1b0e-afea-4758-b7d6-41caa04f5b10';
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, more, 'x').officeFixes.filter((f) => f !== 'eddie-adiamah-2026-12-14');
+  const reg = (userId, extra = {}) => ({ userId, year: 2027, status: 'confirmed', payment: 'verified', submittedAt: '2026-12-01T10:00:00Z', ...extra,
+    data: { role: 'pastor', name: 'Edward Adama Armah', firstName: 'Edward Adama', lastName: 'Armah', title: 'Pastor', referenceId: 'P1109', bishopId: 'B74', organization: 'First Love', denomination: 'Qodesh City Church', church: 'Tesano', yearAppointed: '2025', gender: 'male', email: `${userId.slice(0, 4)}@example.com` } });
+  let s = { ...emptyState(), year: 2027, officeFixes: done,
+    profiles: [{ id: eddie, role: 'pastor', referenceId: 'P1109' }, { id: edward, role: 'pastor', referenceId: 'P1109' }],
+    overrides: { P1109: { organization: 'First Love', gender: 'male', branch: 'Tesano' } },
+    registrations: [reg(eddie), reg(edward, { autoPhoto: 'd72a/portrait/edited.png', autoPhotoSource: 'asset:edward.webp', autoPhotoGroup: 'pastor-male-firstlove' })] };
+  s = syncRoll(s, more, 'x');
+  const by = Object.fromEntries(s.registrations.map((r) => [r.userId, r]));
+  assert.equal(by[eddie].data.referenceId, 'P1078'); assert.equal(by[eddie].data.name, 'Eddie Adiamah'); assert.equal(by[eddie].data.title, 'Rev.');
+  assert.equal(by[eddie].data.yearOrdained, '2012'); assert.equal(by[eddie].data.organization, 'United Denominations'); assert.equal(by[eddie].data.church, 'Qodesh');
+  assert.equal(by[eddie].data.email, 'c697@example.com', 'his own contact details stay');
+  assert.equal(by[eddie].status, 'confirmed'); assert.equal(by[eddie].payment, 'verified');
+  assert.equal(by[edward].data.referenceId, 'P1109'); assert.equal(by[edward].data.organization, 'United Denominations');
+  assert.equal(by[edward].autoPhoto, '', 'the First Love edit is done again in the UD uniform');
+  const rows = directoryPeople(s, more);
+  assert.equal(rows.find((p) => p.id === 'P1078').registration.userId, eddie);
+  assert.equal(rows.find((p) => p.id === 'P1078').updated, true);
+  assert.equal(rows.find((p) => p.id === 'P1109').registration.userId, edward);
+  assert.equal(rows.find((p) => p.id === 'P1109').organization, 'United Denominations');
+  assert.equal(rows.find((p) => p.id === 'P1109').gender, 'male');
+});

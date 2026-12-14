@@ -339,6 +339,10 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // Office, 14 Dec: Pastor Kevin Ataa Nii Sowah Mensah's sign-up was linked to the record of
   // Pastor Kevin Mensah. It moves to his own record; Kevin Mensah is unclaimed again.
   { id: 'kevin-sowah-mensah-2026-12-14', relink: [{ userId: '4409e786-75bd-458c-b1d9-d1e477757aeb', from: 'P2584', to: 'P2585' }] },
+  // Office, 14 Dec: Rev. Eddie Adiamah's sign-up was linked to Pastor Edward Adama Armah's record.
+  // It moves to his own record with its details; Edward's own sign-up is UD, not First Love.
+  { id: 'eddie-adiamah-2026-12-14', relink: [{ userId: 'c697ea45-593b-49f9-a6e3-dd80b988e671', from: 'P1109', to: 'P1078', useRecord: true }],
+    correctSignUp: [{ userId: 'd72a1b0e-afea-4758-b7d6-41caa04f5b10', data: { organization: 'United Denominations', gender: 'male' } }] },
   { id: 'adelaide-to-glen-2026-12-13', moveToBishop: { to: 'B74', from: 'B4' } },
   { id: 'five-to-tetteh-2026-12-12', moveToBishop: { to: 'B55', users: ['93675bf9-59ce-4deb-b4ee-f26696e35f17', 'a6861c43-19b4-480d-a8a9-6f00bb53f718', '2b0f2497-a8d3-43cd-a2f5-49934b7673f4', '120e522c-f47a-489e-8bf6-dfd119a64668', '44e795f1-52b9-4389-872c-f914b794bbf2'] } },
 ];
@@ -392,13 +396,18 @@ export function syncRoll(state, people, version) {
   // Office, 14 Dec: a sign-up linked to the wrong record moves to the right one. The wrong
   // record gets back what our list holds (what the sign-up copied onto it comes off) and is
   // unclaimed again; the sign-up keeps its confirmation and good standing on the right record.
-  for (const fix of fixes) for (const { userId, from, to } of fix.relink || []) {
+  // `useRecord`: their sign-up takes the details of the right record (title, church, years);
+  // their contact details and date of birth stay their own. A photo edited from the wrong
+  // record's portrait is dropped, so their own portrait is put in the right uniform again.
+  const freshPhoto = { autoPhoto: '', autoPhotoSource: '', autoPhotoGroup: '', autoPhotoTries: 0, autoPhotoFailed: false, autoPhotoOk: false, autoPhotoNote: '', autoPhotoError: '', displayPhoto: undefined, photoByOffice: false };
+  for (const fix of fixes) for (const { userId, from, to, useRecord } of fix.relink || []) {
     const rec = [...people, ...(state.extraReferences || [])].find((p) => p.id === to);
     if (!rec || !ids.has(from)) continue;
     const parts = rec.name.trim().split(/\s+/), lastName = parts.pop(), firstName = parts.join(' ');
+    const details = useRecord ? Object.fromEntries(Object.entries({ title: rec.title, organization: rec.organization, denomination: rec.denomination, church: rec.branch, yearAppointed: rec.yearAppointed, yearOrdained: rec.yearOrdained, city: rec.city, country: rec.country, gender: rec.gender }).filter(([, v]) => v)) : {};
     next.profiles = (next.profiles || []).map((p) => p.id === userId ? { ...p, referenceId: to, name: rec.name } : p);
     next.registrations = (next.registrations || []).map((r) => r.userId === userId
-      ? { ...r, possibleRecord: '', recordFor: undefined, recordRole: undefined, recordDenomination: undefined, data: { ...r.data, referenceId: to, name: rec.name, firstName, lastName } } : r);
+      ? { ...r, ...(useRecord ? freshPhoto : {}), possibleRecord: '', recordFor: undefined, recordRole: undefined, recordDenomination: undefined, data: { ...r.data, ...details, referenceId: to, name: rec.name, firstName, lastName } } : r);
     next.rosters = (next.rosters || []).map((x) => x.pastorId === userId ? { ...x, referenceId: to, name: rec.name } : x);
     const o = next.overrides[from];
     if (o) {
@@ -407,6 +416,12 @@ export function syncRoll(state, people, version) {
     }
     const email = (next.registrations || []).find((r) => r.userId === userId)?.data?.email;
     if (next.contacts?.[from] && (!next.contacts[from].email || next.contacts[from].email === email)) { const { [from]: _, ...rest } = next.contacts; next.contacts = rest; }
+    for (const r of next.registrations) if (r.userId === userId && r.year === next.year) syncReference(next, r);
+  }
+  // Office, 14 Dec: a sign-up's details corrected by the office (Edward Adama Armah is UD, not
+  // First Love); a photo edited in the wrong uniform is done again.
+  for (const fix of fixes) for (const { userId, data } of fix.correctSignUp || []) {
+    next.registrations = (next.registrations || []).map((r) => r.userId === userId ? { ...r, ...freshPhoto, data: { ...r.data, ...data } } : r);
     for (const r of next.registrations) if (r.userId === userId && r.year === next.year) syncReference(next, r);
   }
   for (const fix of fixes) for (const { userId, referenceId } of fix.link || []) {
