@@ -6,7 +6,7 @@ import { GROUPS } from '../../src/registration/groups.mjs';
 // A new roster version must not discard names, locations or other saved office corrections.
 const people = [
   { id: 'B1', role: 'bishop', name: 'A', organization: 'United Denominations', group: 'UD Ghana', denomination: 'Brand New Church' },
-  { id: 'P1', role: 'pastor', name: 'B', organization: 'First Love', group: 'First Love', denomination: 'Qodesh City Church', bishop: 'A' },
+  { id: 'P1', role: 'pastor', name: 'B', organization: 'First Love', group: 'First Love', denomination: 'Poimen Church', bishop: 'A' },
 ];
 test('syncRoll adds denominations, preserves all office corrections and runs once per version', () => {
   const state = { ...emptyState(), catalog: { organizations: ['United Denominations', 'First Love'], denominations: { 'United Denominations': ['Old One'], 'First Love': [] }, groups: { 'UD Ghana': { organization: 'United Denominations', denominations: ['Old One'] } }, logos: {} }, overrides: { B1: { denomination: 'Old One', photo: 'x.webp' }, P1: { city: 'Nowhere' }, GONE: { photo: 'y.webp' } }, audit: [{ action: 'setCatalog', actor: 'office' }, { action: 'editReference', target: 'B1', detail: { denomination: 'Old One' } }, { action: 'editReference', target: 'P1', detail: { city: 'Nowhere' } }], hidden: ['GONE', 'P1'] };
@@ -14,7 +14,7 @@ test('syncRoll adds denominations, preserves all office corrections and runs onc
   assert.ok(next.catalog.denominations['United Denominations'].includes('Brand New Church'));
   assert.ok(next.catalog.denominations['United Denominations'].includes('Old One'), 'the office\'s own additions stay');
   assert.ok(next.catalog.groups['UD Ghana'].denominations.includes('Brand New Church'));
-  assert.ok(next.catalog.denominations['First Love'].includes('Qodesh City Church'));
+  assert.ok(next.catalog.denominations['First Love'].includes('Poimen Church'));
   assert.deepEqual(next.overrides, { B1: { denomination: 'Old One', photo: 'x.webp' }, P1: { city: 'Nowhere' } });
   assert.deepEqual(next.hidden, ['P1']);
   assert.equal(next.rollSync, 'v1');
