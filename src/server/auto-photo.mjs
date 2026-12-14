@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { uniformGroup, uniformPrompt, UNIFORMS } from '../registration/uniforms.mjs';
-import { titleFor, recordTitle, overlayReferences, likelyRecords, faceCandidates, sameBishopRecords, applyAction, namesAlike } from '../registration/model.mjs';
+import { titleFor, recordTitle, overlayReferences, likelyRecords, faceCandidates, sameBishopRecords, applyAction, namesAlike, namesSame, recordTaken, faceCheckPairs } from '../registration/model.mjs';
 import { transaction, readState, persistState } from './database.mjs';
 import { applySettings } from './settings.mjs';
 
@@ -129,7 +129,7 @@ export async function testGeminiKey({ fetcher = fetch, key }) {
 export function clearMatch(found, r) {
   if (found.length !== 1) return null;
   const p = found[0], d = r.data || {};
-  if (p.role !== d.role || !namesAlike(p.name, d.name)) return null;
+  if (p.role !== d.role || !namesSame(p.name, d.name)) return null; // clearly the same name only (14 Dec)
   if (d.role === 'bishop') return p;
   return p.bishop && d.bishopName && namesAlike(p.bishop, d.bishopName) ? p : null;
 }
@@ -203,6 +203,10 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
         }
       }
       if (!match && !broken) match = clearMatch(found, r); // office, 22 Nov: one clear match is linked without the photo check
+      // Office, 14 Dec: linked by itself only with clearly the same name, and only onto a record
+      // nobody else has; any other match (a close name, a face alone) is for the office to confirm.
+      let held = null;
+      if (match && (!namesSame(match.name, r.data.name) || recordTaken(state, match.id, r.userId))) { held = match; match = null; }
       // Both names changed (2 Dec): search everyone under the same bishop by face; a match is for the office.
       let faceOnly = null;
       if (!match && !broken && config.photoKey && r.data.photo) {
@@ -228,11 +232,11 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
         else after = structuredClone(before);
         const y = after.registrations.find((z) => z.userId === r.userId && z.year === r.year);
         y.duplicateCheckedFor = checkedKey(r);
-        if (!match && (faceOnly || found.length)) y.possibleRecord = (faceOnly || found[0]).id;
-        if (faceOnly) y.possibleRecordBy = 'face';
+        if (!match && (held || faceOnly || found.length)) y.possibleRecord = (held || faceOnly || found[0]).id;
+        if (faceOnly && !held) y.possibleRecordBy = 'face';
         await persistState(conn, before, after);
       });
-      if (match) linked++; else if (faceOnly || found.length) flagged++;
+      if (match) linked++; else if (held || faceOnly || found.length) flagged++;
     }
     if (linked || flagged) console.log(`Possible duplicates: ${linked} linked, ${flagged} for the office`);
   }
@@ -266,6 +270,38 @@ export function createAutoPhoto({ pool, config, storage, references = [], fetche
     });
     return count;
   }
+  // Office, 14 Dec: the one-time face check (faceCheckPairs), a few pairs a minute. Where it
+  // got to is kept in Settings; pairs showing the same face are listed in Admin › Photo tasks.
+  const FACE_CHECK = 'FACE_CHECK_2026_12_14';
+  async function faceCheckStep({ limit = 12 } = {}) {
+    await applySettings(config, pool).catch(() => {});
+    if (!config.photoKey) return { skipped: true };
+    const pairs = faceCheckPairs(references);
+    const [[row]] = await pool.query('SELECT value FROM dr_config WHERE name=?', [FACE_CHECK]);
+    let at = Number(JSON.parse(row?.value || '{}').at || 0);
+    if (at >= pairs.length) return { done: true, total: pairs.length };
+    const byId = new Map(references.map((p) => [p.id, p])), found = [];
+    const read = (p) => readFile(new URL(p.image, root)).catch(() => null);
+    for (const [a, b] of pairs.slice(at, at + limit)) {
+      const [x, y] = await Promise.all([read(byId.get(a)), read(byId.get(b))]);
+      if (x && y) {
+        let same;
+        try { same = await samePersonPhotos({ fetcher, key: config.photoKey, a: x, b: y }); }
+        catch (error) { logger.error('Face check failed:', error?.message || error); break; } // tried again next minute
+        if (same) found.push({ a, b, at: new Date().toISOString(), status: 'open' });
+      }
+      at++;
+    }
+    if (found.length) await transaction(pool, async (conn) => {
+      const before = await readState(conn, true), after = structuredClone(before);
+      const have = new Set((after.faceMatches || []).map((m) => `${m.a}|${m.b}`));
+      after.faceMatches = [...(after.faceMatches || []), ...found.filter((m) => !have.has(`${m.a}|${m.b}`))];
+      await persistState(conn, before, after);
+    });
+    await pool.query('INSERT INTO dr_config (name,value,updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE value=VALUES(value),updated_at=VALUES(updated_at)', [FACE_CHECK, JSON.stringify({ at, total: pairs.length }), Date.now()]);
+    if (found.length || at >= pairs.length) console.log(`Face check: ${at} of ${pairs.length} pairs, ${found.length} new matches`);
+    return { at, total: pairs.length, found: found.length };
+  }
   let timer = null;
-  return { process, sweep, retryFailed, queue: () => { clearTimeout(timer); timer = setTimeout(() => sweep().catch((e) => logger.error('Automatic photos failed:', e?.message || e)), 1500); } };
+  return { process, sweep, retryFailed, faceCheckStep, queue: () => { clearTimeout(timer); timer = setTimeout(() => sweep().catch((e) => logger.error('Automatic photos failed:', e?.message || e)), 1500); } };
 }

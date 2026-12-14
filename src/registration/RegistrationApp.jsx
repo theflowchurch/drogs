@@ -3604,7 +3604,19 @@ function PhotoTasks({ state, progress, filter, setFilter, perform, actor, refres
     (!bishop || (p.bishop || 'Office to assign') === bishop) && (!q || normalName(`${p.name} ${p.bishop} ${p.branch} ${p.city} ${p.country} ${p.id}`).includes(normalName(q)))).sort(bySurname);
   const selected = selectedId && all.find(p => p.id === selectedId);
   useEffect(() => setLimit(50), [q, bishop, filter]);
+  // Office, 14 Dec: the face check's finds: two records that seem to show the same person.
+  const matches = (state.faceMatches || []).filter(m => m.status === 'open').map(m => ({ ...m, pa: all.find(p => p.id === m.a), pb: all.find(p => p.id === m.b) })).filter(m => m.pa && m.pb);
   return <>
+    {matches.length > 0 && <section className="reg-face-matches">
+      <h3>Same face on two records ({matches.length})</h3>
+      <p className="reg-small">The face check thinks these two records show the same person. Open each one: replace the wrong photo, or mark them as different people.</p>
+      <div className="reg-table-wrap"><table className="reg-table"><thead><tr><th>Record</th><th>Record</th><th><span className="reg-visually-hidden">Actions</span></th></tr></thead><tbody>
+        {matches.map(m => <tr key={`${m.a}|${m.b}`}>
+          {[m.pa, m.pb].map(p => <td key={p.id}><button type="button" className="reg-face-person" onClick={() => setSelectedId(p.id)}><Portrait person={p} /><span><b>{p.name}</b><small>{p.bishop ? `Bishop ${p.bishop}` : 'Office to assign'}</small><small>{p.id}</small></span></button></td>)}
+          <td><button type="button" className="reg-secondary" onClick={() => perform('faceMatch', { a: m.a, b: m.b, status: 'different' }, 'Marked as different people.')}>Different people</button></td>
+        </tr>)}
+      </tbody></table></div>
+    </section>}
     <PhotoSummary progress={progress} onSelect={setFilter} />
     <div className="reg-photo-tools">
       <div className="reg-switch" role="group" aria-label="Photo task type">

@@ -51,9 +51,10 @@ test('22 Nov: a sign-up with one clear match on our list is linked to it; two ca
   const { clearMatch } = await import('../../src/server/auto-photo.mjs');
   const joshua = { id: 'S7f891fda', role: 'pastor', name: 'Joshua Korsi Gbafa', bishop: 'Nely Nina Masuku', organization: 'FLOW' };
   const r = { data: { role: 'pastor', name: 'Joshua Gbafa', bishopName: 'Nina Masuku', organization: 'FLOW' } };
-  assert.equal(clearMatch([joshua], r)?.id, 'S7f891fda');
-  assert.equal(clearMatch([joshua, { ...joshua, id: 'X2' }], r), null, 'two candidates: the office decides');
-  assert.equal(clearMatch([{ ...joshua, bishop: 'Someone Else' }], r), null, 'another bishop: not linked');
+  assert.equal(clearMatch([joshua], r), null, '14 Dec: a close name (a missing middle name) is for the office to confirm');
+  assert.equal(clearMatch([joshua], { data: { ...r.data, name: 'Joshua Korsi Gbafa' } })?.id, 'S7f891fda', 'clearly the same name is linked');
+  assert.equal(clearMatch([joshua, { ...joshua, id: 'X2' }], { data: { ...r.data, name: 'Joshua Korsi Gbafa' } }), null, 'two candidates: the office decides');
+  assert.equal(clearMatch([{ ...joshua, bishop: 'Someone Else' }], { data: { ...r.data, name: 'Joshua Korsi Gbafa' } }), null, 'another bishop: not linked');
   const bishop = { id: 'B9', role: 'bishop', name: 'Kodwo K Orleans-Lindsay' };
   assert.equal(clearMatch([bishop], { data: { role: 'bishop', name: 'Kodwo Orleans-Lindsay' } })?.id, 'B9');
 });

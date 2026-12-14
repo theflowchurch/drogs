@@ -4548,3 +4548,11 @@ html[data-kc-private] .kc-page-ref { display: none; }
 .reg-chair-offer p { margin: 0 0 10px; }
 .reg-chair-box input, .reg-chair-box select { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; }
 .reg-nav .reg-nav-chair { margin-top: 10px; border: 1px solid rgba(255,255,255,.35); font-weight: 600; }
+
+/* Office, 14 Dec: the face check's finds on Photo tasks. */
+.reg-face-matches { margin: 0 0 24px; padding: 16px; border: 1px solid #f0c36d; border-radius: 12px; background: #fff8e6; }
+.reg-face-matches h3 { margin: 0 0 4px; }
+.reg-face-person { display: flex; gap: 10px; align-items: center; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.reg-face-person img, .reg-face-person .reg-placeholder { width: 56px; height: 70px; object-fit: cover; border-radius: 8px; }
+.reg-face-person span { display: grid; }
+:root[data-theme="dark"] .reg-face-matches { background: #3a2f12; border-color: #8a6a1f; }

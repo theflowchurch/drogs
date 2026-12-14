@@ -584,6 +584,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
     for (const id of await noticeConfirm(state, now).catch(error => { console.error('confirm reminder failed:', error?.message || error); return new Set(); })) told.add(id);
     await remindDetails(state, now).catch(error => console.error('details reminder failed:', error?.message || error));
     await retryPhotosOnce().catch(error => console.error('photo retry failed:', error?.message || error));
+    await autoPhoto.faceCheckStep().catch(error => console.error('face check failed:', error?.message || error));
     const emailOf = async id => { const [[u]] = await pool.execute('SELECT email FROM dr_users WHERE id=?', [id]); return u?.email || ''; };
     const early = groupDates(state, now);
     const who = r => ({ name: r.data.name, title: titleFor(r.data), bishop: titledBishop(state, r), deadline: early.get(r.userId) || claimDeadline(r), test: Boolean(r.testAccount) });

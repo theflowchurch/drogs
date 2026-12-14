@@ -1149,11 +1149,22 @@ function renameOverseer(state, references, before, after) {
   for (const p of state.extraReferences || []) if (p.bishop === before) p.bishop = after;
 }
 // A member may link only to a record of their own role that carries their name.
-function ownRecord(references, state, data) {
+// Office, 14 Dec (Kevin Ataa Nii Sowah Mensah was put on Kevin Mensah's record; Rev. Eddie
+// Adiamah and Edward Adama Armah both sat on Edward's): a sign-up takes a record by itself only
+// when the name is clearly the same and nobody else has it. Otherwise the office is asked.
+function ownRecord(references, state, data, actorId = "") {
   if (!data.referenceId) return "";
-  const ref = overlayReferences(references, state).find((x) => x.id === data.referenceId);
-  return ref && ref.role === data.role && namesAlike(ref.name, data.name) ? data.referenceId : "";
+  const id = data.referenceId;
+  // Already theirs: kept, whatever they type now.
+  if (state.profiles.some((p) => p.id === actorId && p.referenceId === id)) return id;
+  const ref = overlayReferences(references, state).find((x) => x.id === id);
+  if (!ref || ref.role !== data.role || !namesSame(ref.name, data.name)) return "";
+  return recordTaken(state, id, actorId) ? "" : id;
 }
+// Someone else's account is already on this record.
+export const recordTaken = (state, id, userId = "") => Boolean(id) && (
+  state.profiles.some((p) => p.id !== userId && p.referenceId === id) ||
+  state.registrations.some((r) => r.userId !== userId && r.status !== "draft" && r.data?.referenceId === id));
 // Who a broadcast reaches: everyone with an account email, all bishops, all
 // pastors, or the people picked by hand. Office-created placeholders are skipped.
 // Audiences: registered members (all / bishops / pastors), the original data's
@@ -1629,6 +1640,13 @@ function checkBlocked(state, r, profile, data) {
   if (m.hold && r && (r.blockCleared || []).indexOf(m.hold.id) < 0) r.blockHold = m.hold.id;
   else if (r && !m.hold) r.blockHold = "";
 }
+// Clearly the same name (14 Dec): the same words, in any order, allowing a small spelling slip.
+// "Kevin Mensah" and "Kevin Ataa Nii Sowah Mensah" are alike, but not the same.
+export function namesSame(a, b) {
+  const words = (n) => normalName(n).split(" ").filter((w) => w.length > 1); // a middle initial does not count
+  const x = words(a), y = words(b);
+  return x.length >= 2 && x.length === y.length && namesAlike(x.join(" "), y.join(" "));
+}
 export function namesAlike(a, b) {
   const x = normalName(a).split(" ").filter(Boolean),
     y = normalName(b).split(" ").filter(Boolean);
@@ -1844,7 +1862,8 @@ export function applyAction(
       draft: action === "save" || anyway,
       catalog,
     });
-    data.referenceId = ownRecord(references, state, data);
+    const picked = data.referenceId || "";
+    data.referenceId = ownRecord(references, state, data, actor.id);
     // Consent is collected on the review screen, so it is checked at submit only.
     if (action === "submit" && !data.consentedAt)
       throw Error("Please consent to the public listing before submitting.");
@@ -1891,6 +1910,8 @@ export function applyAction(
     if (r.payment === "unpaid") r.amount = feesOf(state)[data.role];
     checkBlocked(state, r, profile, data);
     r.data = data;
+    // The record they chose but could not take by themselves: the office confirms it (14 Dec).
+    if (picked && !data.referenceId && !(r.notSameAs || []).includes(picked) && overlayReferences(references, state).some((x) => x.id === picked && x.role === data.role)) r.possibleRecord = picked;
     // The exchange rates of the day they registered (2 Dec), for checking a receipt later.
     if (!r.quoteRates && payload.quoteRates) r.quoteRates = keptRates(payload.quoteRates);
     noteRecord(state, r, references);
@@ -2303,7 +2324,7 @@ export function applyAction(
     else {
       const id = payload.referenceId || r.possibleRecord;
       if (!id || !(references || []).some((p) => p.id === id)) throw Error("Choose the listed record.");
-      if (state.registrations.some((x) => x.userId !== r.userId && x.data?.referenceId === id)) throw Error("Someone else has already registered on that record.");
+      if (recordTaken(state, id, r.userId)) throw Error("Someone else has already registered on that record."); // one record, one person (14 Dec)
       r.data = { ...r.data, referenceId: id };
       r.possibleRecord = "";
       const p = state.profiles.find((x) => x.id === r.userId);
@@ -2594,6 +2615,14 @@ export function applyAction(
     }
     if (previous?.role === 'bishop' && fields.name) renameOverseer(state, references, previous.name, fields.name);
     detail = fields;
+  } else if (action === 'faceMatch') {
+    // Office, 14 Dec: two records the face check found alike are not the same person.
+    office();
+    const m = (state.faceMatches || []).find((x) => x.a === payload.a && x.b === payload.b);
+    if (!m) throw Error('That match could not be found.');
+    if (payload.status !== 'different') throw Error('Choose a decision.');
+    state.faceMatches = state.faceMatches.map((x) => x === m ? { ...x, status: 'different', decidedAt: now } : x);
+    detail = { a: m.a, b: m.b, status: 'different' };
   } else if (action === 'reviewPhoto') {
     office();
     const id = String(payload.referenceId || '');
@@ -3045,6 +3074,7 @@ export function visibleState(state, actor, references, people = references) {
     pageStructure: state.pageStructure || null,
     pastorBoxes: state.pastorBoxes || null,
     photoReviews: actor.office ? state.photoReviews || {} : {},
+    faceMatches: actor.office ? state.faceMatches || [] : [],
     testEmails: actor.office ? testEmailsOf(state) : [],
     blocked: actor.office ? blockedOf(state) : [],
     testAccount: isTestEmail(state, actor.email),
@@ -3229,6 +3259,22 @@ export function chairGroupFor(state, userId) {
   return chairmanships(state).find((c) => c.rosterId === me.referenceId) || null;
 }
 const personKey = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+// Office, 14 Dec (Edward Adama Armah's record had Rev. Eddie Adiamah's face; Glen's Eric Koomson
+// had his namesake's photo): records with the same name anywhere, or a close name under the same
+// bishop (same first two letters of the first name, or the same surname), are compared by face once.
+const faceNameWords = (n) => String(n || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z ]+/g, " ").split(/\s+/).filter(Boolean);
+export function faceCheckPairs(references) {
+  const list = references.filter((p) => p.image && p.name).sort((a, b) => a.id.localeCompare(b.id)), out = [];
+  const words = list.map((p) => faceNameWords(p.name));
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = words[i], b = words[j];
+    if (!a.length || !b.length) continue;
+    const same = a.join(" ") === b.join(" ");
+    const close = list[i].bishop && list[i].bishop === list[j].bishop && (a[0].slice(0, 2) === b[0].slice(0, 2) || a.at(-1) === b.at(-1));
+    if (same || close) out.push([list[i].id, list[j].id]);
+  }
+  return out;
+}
 // Every chairman who has an account: { userId, group }.
 export function chairAccounts(state) {
   return chairmanships(state).map((c) => ({ ...c, userId: bishopAccountOf(state, c.rosterId)?.id || "" })).filter((c) => c.userId);
@@ -3349,7 +3395,7 @@ export function chairView(view, state, references, chair, actorId) {
     overrides: { ...publicOverlay(state).overrides, ...keep(view.overrides) },
     extraReferences: (view.extraReferences || []).filter((x) => inRecord(x.id) || !Object.keys(x).some((k) => PRIVATE_DATA.includes(k))),
     // The office's own lists stay with the office (13 Dec check).
-    photoReviews: keep(view.photoReviews), testEmails: [], blocked: [],
+    photoReviews: keep(view.photoReviews), testEmails: [], blocked: [], faceMatches: [],
     rollSync: undefined, submittedSourceSync: undefined, officeFixes: undefined, chairHandovers: undefined, chairDenominations: undefined,
     chair: { group: chair.group, denominations: [...scope.denominations].sort(), handover: (state.chairHandovers || []).find((h) => h.group === chair.group && h.status === "waiting") || null,
       bishops: groupBishopChoices(state, references, chair.group, actorId) },
