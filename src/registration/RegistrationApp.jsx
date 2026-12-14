@@ -3382,6 +3382,8 @@ const directoryHeading = (role) =>
   `${role === "bishop" ? "Bishops’" : "Pastors’"} Roll of Good Standing`;
 // Members open each roll from the sidebar; the tab name doubles as the heading.
 const ROLL_TABS = ["Bishops in Good Standing", "Pastors in Good Standing"];
+// Rev. and Lady Rev. (any spelling of Reverend).
+const isReverend = (p) => /^(lady\s+)?rev/i.test(String(p.title || "").trim());
 const rollTabRole = (tab) => (tab === ROLL_TABS[0] ? "bishop" : tab === ROLL_TABS[1] ? "pastor" : null);
 // Office, 11 Dec: the years before this one. The first year on this site (2027) began from
 // our original list, everyone on the pages then, who were in good standing for 2026.
@@ -3508,6 +3510,11 @@ function Directory({ state, year, role, setRole, perform, actor, mode = "origina
             (role === "bishop" ? "Bishops not in good standing" : "Pastors not in good standing") + (mode === "past" ? ` in ${year}` : ""),
             shown.filter((p) => !standing(p)).length,
           ],
+          // Office, 14 Dec: the pastors in good standing split by title, next to the combined count.
+          ...(role === "pastor" ? [
+            ["Reverends in good standing" + (mode === "past" ? ` in ${year}` : ""), shown.filter((p) => standing(p) && isReverend(p)).length],
+            ["Pastors (not Rev.) in good standing" + (mode === "past" ? ` in ${year}` : ""), shown.filter((p) => standing(p) && !isReverend(p)).length],
+          ] : []),
         ].map(([label, n]) => (
           <div key={label}>
             <span>{label}</span>
