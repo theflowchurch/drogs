@@ -341,6 +341,8 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   { id: 'kevin-sowah-mensah-2026-12-14', relink: [{ userId: '4409e786-75bd-458c-b1d9-d1e477757aeb', from: 'P2584', to: 'P2585' }] },
   // Office, 14 Dec: Rev. Eddie Adiamah's sign-up was linked to Pastor Edward Adama Armah's record.
   // It moves to his own record with its details; Edward's own sign-up is UD, not First Love.
+  // Office, 14 Dec: Qodesh moved from First Love to UD; some sign-ups and records still said First Love.
+  { id: 'qodesh-to-ud-2026-12-14', moveChurches: { match: '^qodesh', from: 'First Love', to: 'United Denominations' } },
   { id: 'eddie-adiamah-2026-12-14', relink: [{ userId: 'c697ea45-593b-49f9-a6e3-dd80b988e671', from: 'P1109', to: 'P1078', useRecord: true }],
     correctSignUp: [{ userId: 'd72a1b0e-afea-4758-b7d6-41caa04f5b10', data: { organization: 'United Denominations', gender: 'male' } }] },
   { id: 'adelaide-to-glen-2026-12-13', moveToBishop: { to: 'B74', from: 'B4' } },
@@ -423,6 +425,18 @@ export function syncRoll(state, people, version) {
   for (const fix of fixes) for (const { userId, data } of fix.correctSignUp || []) {
     next.registrations = (next.registrations || []).map((r) => r.userId === userId ? { ...r, ...freshPhoto, data: { ...r.data, ...data } } : r);
     for (const r of next.registrations) if (r.userId === userId && r.year === next.year) syncReference(next, r);
+  }
+  // Office, 14 Dec: a church that moved organisation (Qodesh, First Love → UD): it leaves the
+  // old organisation's list, and every sign-up and record in it says the new organisation.
+  for (const fix of fixes) if (fix.moveChurches) {
+    const { match, from, to } = fix.moveChurches, re = new RegExp(match, 'i');
+    if (next.catalog?.denominations?.[from]) next.catalog = { ...next.catalog, denominations: { ...next.catalog.denominations, [from]: next.catalog.denominations[from].filter((d) => !re.test(d)) } };
+    for (const [id, o] of Object.entries(next.overrides)) {
+      const rec = [...people, ...(state.extraReferences || [])].find((p) => p.id === id);
+      if (o?.organization === from && re.test(o.denomination || rec?.denomination || '')) next.overrides[id] = { ...o, organization: to };
+    }
+    next.registrations = (next.registrations || []).map((r) => r.data?.organization === from && re.test(r.data.denomination || '')
+      ? { ...r, autoPhoto: '', autoPhotoSource: '', autoPhotoGroup: '', autoPhotoTries: 0, autoPhotoFailed: false, autoPhotoOk: false, autoPhotoNote: '', autoPhotoError: '', data: { ...r.data, organization: to } } : r);
   }
   for (const fix of fixes) for (const { userId, referenceId } of fix.link || []) {
     if (!ids.has(referenceId)) continue;

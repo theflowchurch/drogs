@@ -227,3 +227,24 @@ test('14 Dec: Rev. Eddie Adiamah\'s sign-up moves off Edward Adama Armah\'s reco
   assert.equal(rows.find((p) => p.id === 'P1109').organization, 'United Denominations');
   assert.equal(rows.find((p) => p.id === 'P1109').gender, 'male');
 });
+test('14 Dec: Qodesh is UD: First Love no longer lists it, and every Qodesh sign-up and record says UD', async () => {
+  const { syncRoll } = await import('../../src/registration/model.mjs');
+  const ud = { organization: 'United Denominations', denomination: 'Qodesh City Church', country: 'Ghana', city: 'Accra' };
+  const more = [...refs, { id: 'Q1', role: 'pastor', name: 'Ama Qodesh', bishop: 'Glen', ...ud }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, more, 'x').officeFixes.filter((f) => f !== 'qodesh-to-ud-2026-12-14');
+  const fl = { organization: 'First Love', denomination: 'Qodesh City Church', role: 'pastor', name: 'x' };
+  let s = { ...emptyState(), year: 2027, officeFixes: done,
+    catalog: { organizations: ['First Love', 'United Denominations'], denominations: { 'First Love': ['First Love Church', 'Qodesh City Church', 'Qodesh Family Church'], 'United Denominations': ['Qodesh City Church'] }, groups: {} },
+    audit: [{ action: 'setCatalog', actor: 'office' }],
+    profiles: [{ id: 'c', role: 'pastor', referenceId: 'Q1' }],
+    overrides: { Q1: { organization: 'First Love' } },
+    registrations: [{ userId: 'a', year: 2027, status: 'confirmed', data: { ...fl } }, { userId: 'b', year: 2027, status: 'confirmed', data: { ...fl, denomination: 'First Love Church' } },
+      { userId: 'c', year: 2027, status: 'confirmed', submittedAt: '2026-12-01T10:00:00Z', data: { ...fl, name: 'Ama Qodesh', referenceId: 'Q1' } }] };
+  s = syncRoll(s, more, 'x');
+  assert.ok(!s.catalog.denominations['First Love'].some((d) => /qodesh/i.test(d)));
+  assert.ok(s.catalog.denominations['First Love'].includes('First Love Church'));
+  assert.notEqual(s.overrides.Q1?.organization, 'First Love'); assert.equal(s.registrations[2].data.organization, 'United Denominations');
+  assert.equal(s.registrations[0].data.organization, 'United Denominations');
+  assert.equal(s.registrations[1].data.organization, 'First Love', 'other First Love churches stay');
+  assert.ok(!syncRoll(s, more, 'y')?.catalog.denominations['First Love'].some((d) => /qodesh/i.test(d)), 'and stays off');
+});
