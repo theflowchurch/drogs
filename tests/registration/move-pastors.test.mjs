@@ -174,3 +174,27 @@ test('13 Dec: every pastor registered under Episcopal Sister Adelaide Heward-Mil
   assert.equal(by.c.data.bishopId, 'B55', 'no one else moves');
   assert.ok(s.officeFixes.includes('adelaide-to-glen-2026-12-13'));
 });
+test('14 Dec: Kevin Ataa Nii Sowah Mensah\'s sign-up moves off Kevin Mensah\'s record onto his own, still confirmed', async () => {
+  const { syncRoll, directoryPeople } = await import('../../src/registration/model.mjs');
+  const more = [...refs, { id: 'B74', role: 'bishop', name: 'Glen Kwame Opoku', ...base }, { id: 'B90', role: 'bishop', name: 'Phillippa-Marka Coker', ...base },
+    { id: 'P2584', role: 'pastor', name: 'Kevin Mensah', bishop: 'Phillippa-Marka Coker', image: 'k1.webp', ...base },
+    { id: 'P2585', role: 'pastor', name: 'Kevin Ataa Nii Sowah Mensah', bishop: 'Glen Kwame Opoku', image: 'k2.webp', ...base }];
+  const id = '4409e786-75bd-458c-b1d9-d1e477757aeb';
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, more, 'x').officeFixes.filter((f) => f !== 'kevin-sowah-mensah-2026-12-14');
+  let s = { ...emptyState(), year: 2027, officeFixes: done, profiles: [{ id, role: 'pastor', name: 'Kevin Mensah', referenceId: 'P2584' }],
+    overrides: { P2584: { photo: `${id}/portrait/own.webp`, bishop: 'Glen Kwame Opoku', branch: 'Love First', city: 'Accra', email: 'k@example.com' } },
+    rosters: [{ id: 'r1', bishopId: 'glen', year: 2027, status: 'active', pastorId: id, referenceId: 'P2584', name: 'Kevin Mensah' }],
+    registrations: [{ userId: id, year: 2027, status: 'confirmed', payment: 'verified', submittedAt: '2026-12-01T10:00:00Z', data: { role: 'pastor', name: 'Kevin Mensah', firstName: 'Kevin', lastName: 'Mensah', referenceId: 'P2584', bishopId: 'B74', church: 'Love First', city: 'Accra', email: 'k@example.com', photo: `${id}/portrait/own.webp` } }] };
+  s = syncRoll(s, more, 'x');
+  const r = s.registrations[0];
+  assert.equal(r.data.referenceId, 'P2585'); assert.equal(r.data.name, 'Kevin Ataa Nii Sowah Mensah'); assert.equal(r.data.firstName, 'Kevin Ataa Nii Sowah');
+  assert.equal(r.status, 'confirmed'); assert.equal(r.payment, 'verified');
+  assert.equal(s.profiles[0].referenceId, 'P2585'); assert.equal(s.rosters[0].referenceId, 'P2585');
+  assert.deepEqual(s.overrides.P2584, {}, 'Kevin Mensah\'s record is back to our list');
+  const rows = directoryPeople(s, more);
+  assert.equal(rows.find((p) => p.id === 'P2584').bishop, 'Phillippa-Marka Coker');
+  assert.equal(rows.find((p) => p.id === 'P2584').registration, null, 'not claimed');
+  assert.equal(rows.find((p) => p.id === 'P2585').registration.userId, id);
+  assert.equal(rows.find((p) => p.id === 'P2585').updated, true, 'Kevin Ataa Nii Sowah Mensah is the confirmed one');
+  assert.equal(rows.find((p) => p.id === 'P2584').updated, false);
+});
