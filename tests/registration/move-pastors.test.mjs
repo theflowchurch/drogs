@@ -248,3 +248,16 @@ test('14 Dec: Qodesh is UD: First Love no longer lists it, and every Qodesh sign
   assert.equal(s.registrations[1].data.organization, 'First Love', 'other First Love churches stay');
   assert.ok(!syncRoll(s, more, 'y')?.catalog.denominations['First Love'].some((d) => /qodesh/i.test(d)), 'and stays off');
 });
+test('16 Dec: Kevin Mensah\'s record loses Bishop Glen and Sowah\'s photo, even when the office set them', async () => {
+  const { syncRoll, directoryPeople } = await import('../../src/registration/model.mjs');
+  const more = [...refs, { id: 'B74', role: 'bishop', name: 'Glen Kwame Opoku', ...base }, { id: 'B90', role: 'bishop', name: 'Phillippa-Marka Coker', ...base },
+    { id: 'P2584', role: 'pastor', name: 'Kevin Mensah', bishop: 'Phillippa-Marka Coker', image: 'k1.webp', ...base }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, more, 'x').officeFixes.filter((f) => f !== 'kevin-mensah-record-2026-12-16');
+  let s = { ...emptyState(), year: 2027, officeFixes: done,
+    overrides: { P2584: { photo: 'u1/portrait/sowah.webp', deleted: false, bishop: 'Glen Kwame Opoku', branch: 'Luton South', _officeFields: ['bishop', 'photo', 'branch'] } } };
+  s = syncRoll(s, more, 'x');
+  assert.deepEqual(s.overrides.P2584, { deleted: false, branch: 'Luton South', _officeFields: ['branch'] });
+  const p = directoryPeople(s, more).find((x) => x.id === 'P2584');
+  assert.equal(p.bishop, 'Phillippa-Marka Coker'); assert.equal(p.image, 'k1.webp'); assert.ok(!p.photo);
+  assert.equal(syncRoll(s, more, 'x'), null, 'runs once; nothing more to change');
+});
