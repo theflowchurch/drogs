@@ -175,7 +175,10 @@ export function withOrderGroups(list, structure, choices = {}) {
     const named = chosen.map((c) => c.slug === NEW_BRANCH ? branchOf(structure, personOf.get(id)) : bySlug.get(c.slug)).filter(Boolean);
     byPerson.set(id, new Set([...kept, ...named]));
   }
-  const own = (p) => byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || (p.role === 'bishop' ? byPerson.get(`name:${nameKey(p.name)}`) : null) || null;
+  // Office, 19 Dec: a lay president is not on the Order pages, but the office places him in a
+  // group (orderGroup), so he and his pastors are counted in it (filters, deadlines).
+  const layGroup = (p) => p.title === 'Lay President' && p.orderGroup && kindByName.has(p.orderGroup) ? new Set([p.orderGroup]) : null;
+  const own = (p) => layGroup(p) || byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || (p.role === 'bishop' ? byPerson.get(`name:${nameKey(p.name)}`) : null) || null;
   const bishops = new Map();
   for (const p of list) if (p.role === 'bishop' && own(p)) bishops.set(nameKey(p.name), own(p));
   // Office, 19 Dec: a bishop renamed on her record (Joy-Philippe Bruce is now Joy Bruce) keeps the

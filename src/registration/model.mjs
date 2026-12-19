@@ -348,6 +348,7 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // photo; it goes back to what our list holds (Bishop Phillippa-Marka Coker, his own portrait).
   // Office, 19 Dec: Bishop Isaac Koranteng and his pastors (First Love Campuses) are in Ghana; their
   // records had no country. Only a blank is filled, and their own answer when they register wins.
+  { id: 'lay-president-groups-2026-12-19', fillBlank: [{ ids: ['P2615'], fields: { orderGroup: 'UD Ghana East' } }, { ids: ['P1062'], fields: { orderGroup: 'UD Europe' } }, { ids: ['P2499'], fields: { orderGroup: 'UD North America' } }] },
   { id: 'first-love-churches-2026-12-19', firstLoveChurches: FIRST_LOVE_CHURCHES },
   { id: 'koranteng-ghana-2026-12-19', fillBlank: [{ ids: ['B219','P3224','P4666','PF79','P3645','Sc13f7b33','PNb4979e641b6a','P4669','P1018','P973','P1442','P4670','S979b52f5','P1979','P2942','S146d05cb','P4672','PNd7b2ba667567','P4289','P4674','P2928','P4675','P3618','P4676','P3852','P4677','P3142','P4678','P4680','P4681','P3962','P514','PN8d8b40b7d769','P4682','S803c02ab','P4684','P353','P4326','P3445','P4685','S5c88b065','PNc05fe50133ad','PN5e09d64649bf','PN12a4884139f0','PNcac22be23559'], fields: { country: 'Ghana' } }] },
   { id: 'kevin-mensah-record-2026-12-16', clearFields: [{ id: 'P2584', fields: ['photo', 'memberPhoto', 'bishop'] }] },
@@ -2657,7 +2658,7 @@ export function applyAction(
     office();
     const id = String(payload.referenceId || "");
     if (!id) throw Error("Select a record.");
-    const fields = Object.fromEntries(Object.entries(payload.fields || {}).filter(([k]) => REFERENCE_FIELDS.includes(k)).map(([k, v]) => [k, String(v ?? "").trim()]));
+    const fields = Object.fromEntries(Object.entries(payload.fields || {}).filter(([k]) => REFERENCE_FIELDS.includes(k) || k === 'orderGroup').map(([k, v]) => [k, String(v ?? "").trim()]));
     if (fields.name !== undefined && fields.name.split(/\s+/).length < 2) throw Error("Enter the full name.");
     if (fields.role !== undefined && !["bishop", "pastor"].includes(fields.role)) throw Error("Choose Bishop or Pastor.");
     if (fields.gender && !["male", "female"].includes(fields.gender)) throw Error("Select male or female.");

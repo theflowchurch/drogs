@@ -116,7 +116,7 @@ import { rosterFrom, publicRosterFrom } from "./live-roster.mjs";
 import PageStructure from "./PageStructure.jsx";
 import OrderGroupsPicker from "./OrderGroupsPicker.jsx";
 import NewDenomination, { NEW_DENOMINATION } from "./NewDenomination.jsx";
-import { orderGroupsOf, withOrderGroups, inGroup, groupNames, branchName, startingGroups } from "./order-choices.mjs";
+import { orderGroupsOf, withOrderGroups, inGroup, groupNames, branchName, startingGroups, orderGroupOptions } from "./order-choices.mjs";
 import { groupOfChurch, offeredChurches } from "./first-love-churches.mjs";
 import { ORGANISATIONS as ORDER_STRUCTURE } from "./ministry-organisations.mjs";
 const RosterContext = createContext(people);
@@ -3920,7 +3920,7 @@ function ReferenceEditor({ person: p, state, perform, actor }) {
     [form, setForm] = useState(null);
   const hidden = (state.hidden || []).includes(p.id), deleted = Boolean((state.overrides || {})[p.id]?.deleted);
   const initial = useRef(null);
-  const begin = () => { initial.current = Object.fromEntries(REFERENCE_FIELDS.filter((f) => f !== "photo").map((f) => [f, p[f] || ""])); setForm(initial.current); setOpen(true); };
+  const begin = () => { initial.current = { ...Object.fromEntries(REFERENCE_FIELDS.filter((f) => f !== "photo").map((f) => [f, p[f] || ""])), orderGroup: p.orderGroup || "" }; setForm(initial.current); setOpen(true); };
   const set = (f) => (v) => setForm((x) => ({ ...x, [f]: v, ...(f === "organization" ? { denomination: "" } : {}) }));
   const [busyPhoto, setBusyPhoto] = useState(false), [photoProblem, setPhotoProblem] = useState("");
   // Choices: the office's organizations and denominations, plus whatever the
@@ -3964,6 +3964,10 @@ function ReferenceEditor({ person: p, state, perform, actor }) {
           <Field label="Country"><TextChoice value={form.country} options={countries} onChange={set("country")} /></Field>
           {form.role !== "bishop" && (
             <Field label="Bishop"><Choice value={form.bishop} options={bishops} onChange={set("bishop")} blank="None listed" /></Field>
+          )}
+          {/* Office, 19 Dec: a lay president is not on the Order pages; his group says where he and his pastors count. */}
+          {form.title === "Lay President" && (
+            <Field label="Group (lay president)"><Choice value={form.orderGroup} options={orderGroupOptions(state.pageStructure || ORDER_STRUCTURE).filter((s) => !/council|para-church/i.test(s.name)).flatMap((s) => s.options.map((o) => o.name))} onChange={set("orderGroup")} blank="None" /></Field>
           )}
           <Field label="Branch"><input value={form.branch} onChange={(e) => set("branch")(e.target.value)} /></Field>
           <Field label="Year appointed"><input inputMode="numeric" value={form.yearAppointed} onChange={(e) => set("yearAppointed")(e.target.value)} /></Field>

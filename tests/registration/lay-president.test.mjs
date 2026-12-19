@@ -20,3 +20,17 @@ test('19 Dec: the lay president leads the list and his pastors say "Lay Presiden
   assert.equal(e.find((p) => p.rosterId === 'P1').bishopTitle, 'Lay President');
   assert.equal(e.find((p) => p.rosterId === 'P3').bishopTitle, undefined);
 });
+
+test('19 Dec: a lay president placed in a group counts there, with his pastors', async () => {
+  const { withOrderGroups } = await import('../../src/registration/order-choices.mjs');
+  const { ORGANISATIONS } = await import('../../src/registration/ministry-organisations.mjs');
+  const { emptyState, syncRoll } = await import('../../src/registration/model.mjs');
+  const out = withOrderGroups(people.map((p) => p.id === 'P2615' ? { ...p, orderGroup: 'UD Ghana East' } : p), ORGANISATIONS, {});
+  assert.deepEqual(out.find((p) => p.id === 'P2615').orderGroups, ['UD Ghana East']);
+  assert.deepEqual(out.find((p) => p.id === 'P1').orderGroups, ['UD Ghana East']);
+  assert.equal(out.find((p) => p.id === 'P3').orderGroups, undefined);
+  const recs = [{ id: 'P2615', role: 'bishop', title: 'Lay President', name: 'Kobina Quansah', organization: 'United Denominations', denomination: 'Saviours Of Men International', country: 'Ghana' }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, recs, 'x').officeFixes.filter((f) => f !== 'lay-president-groups-2026-12-19');
+  const s = syncRoll({ ...emptyState(), year: 2027, officeFixes: done }, recs, 'x');
+  assert.equal(s.overrides.P2615.orderGroup, 'UD Ghana East');
+});
