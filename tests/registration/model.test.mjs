@@ -1127,3 +1127,21 @@ test("26 Nov: pastors already waiting keep whichever comes first, their old two-
   assert.ok(Math.abs(left("b") - 7) < 0.01, "2 days in: a week from today (their old deadline was later)");
   assert.deepEqual(claimDeadlines(next).expire, [], "nobody is removed at once");
 });
+test("19 Dec: a pastor on our records who signs up as a Reverend is still found and linked", () => {
+  const refs = [{ id: "P9", role: "pastor", title: "Pastor", name: "Kojo Mensah", organization: "First Love" }];
+  assert.deepEqual(referenceMatches(referenceIndex(refs), { name: "Kojo Mensah" }, "pastor").map((m) => m.reference.id), ["P9"]);
+  const s = applyAction(emptyState(), pastor, "submit", { ...profile(pastor, "pastor", "Kojo Mensah"), title: "Rev.", referenceId: "P9" }, undefined, refs);
+  assert.equal(s.registrations[0].data.referenceId, "P9", "linked without the office");
+  assert.equal(s.registrations[0].data.title, "Rev.");
+});
+test("19 Dec: a pastor on our records who signs up as a bishop is offered the record; the office confirms him", () => {
+  const refs = [{ id: "P9", role: "pastor", title: "Pastor", name: "Kojo Mensah", organization: "First Love", bishop: "Ama Bishop" }];
+  assert.deepEqual(referenceMatches(referenceIndex(refs), { name: "Kojo Mensah" }, "bishop").map((m) => m.reference.id), ["P9"]);
+  let s = applyAction(emptyState(), bishop, "submit", { ...profile(bishop, "bishop", "Kojo Mensah"), referenceId: "P9" }, undefined, refs);
+  assert.equal(s.registrations[0].data.referenceId, "P9", "linked to his record");
+  assert.equal(s.profiles[0].bishopApproved, false, "not approved on the spot: the office confirms");
+  s = applyAction(s, office, "approveBishop", { userId: bishop.id }, undefined, refs);
+  const rec = overlayReferences(refs, s).find((p) => p.id === "P9");
+  assert.equal(rec.role, "bishop");
+  assert.equal(rec.bishop, "", "no longer anyone's pastor");
+});

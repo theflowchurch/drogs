@@ -1254,13 +1254,15 @@ function renameOverseer(state, references, before, after) {
 // Office, 14 Dec (Kevin Ataa Nii Sowah Mensah was put on Kevin Mensah's record; Rev. Eddie
 // Adiamah and Edward Adama Armah both sat on Edward's): a sign-up takes a record by itself only
 // when the name is clearly the same and nobody else has it. Otherwise the office is asked.
+// Office, 19 Dec: a pastor on our records who is now a bishop.
+const promoted = (ref, data) => ref?.role === "pastor" && data?.role === "bishop";
 function ownRecord(references, state, data, actorId = "") {
   if (!data.referenceId) return "";
   const id = data.referenceId;
   // Already theirs: kept, whatever they type now.
   if (state.profiles.some((p) => p.id === actorId && p.referenceId === id)) return id;
   const ref = overlayReferences(references, state).find((x) => x.id === id);
-  if (!ref || ref.role !== data.role || !namesSame(ref.name, data.name)) return "";
+  if (!ref || !(ref.role === data.role || promoted(ref, data)) || !namesSame(ref.name, data.name)) return "";
   return recordTaken(state, id, actorId) ? "" : id;
 }
 // Someone else's account is already on this record.
@@ -2013,7 +2015,7 @@ export function applyAction(
     checkBlocked(state, r, profile, data);
     r.data = data;
     // The record they chose but could not take by themselves: the office confirms it (14 Dec).
-    if (picked && !data.referenceId && !(r.notSameAs || []).includes(picked) && overlayReferences(references, state).some((x) => x.id === picked && x.role === data.role)) r.possibleRecord = picked;
+    if (picked && !data.referenceId && !(r.notSameAs || []).includes(picked) && overlayReferences(references, state).some((x) => x.id === picked && (x.role === data.role || promoted(x, data)))) r.possibleRecord = picked;
     // The exchange rates of the day they registered (2 Dec), for checking a receipt later.
     if (!r.quoteRates && payload.quoteRates) r.quoteRates = keptRates(payload.quoteRates);
     noteRecord(state, r, references);
@@ -2112,6 +2114,12 @@ export function applyAction(
     r.resubmit = false;
     p.referenceId = payload.referenceId || r.data.referenceId || null;
     if (payload.referenceId) r.data.referenceId = payload.referenceId; // the office's link is authoritative
+    // Office, 19 Dec: a pastor on our records approved as a bishop: his record becomes a bishop's.
+    const rec = p.referenceId && overlayReferences(references, state).find((x) => x.id === p.referenceId);
+    if (promoted(rec, r.data)) {
+      const o = state.overrides?.[rec.id] || {};
+      state.overrides = { ...(state.overrides || {}), [rec.id]: { ...o, role: "bishop", title: r.data.title || "Bishop", bishop: "", _officeFields: [...new Set([...(o._officeFields || []), "role", "title", "bishop"])] } };
+    }
   } else if (action === "reviewBishop") {
     if (!actor.office && !isArchbishop(state, actor.id)) office(); // the office, or an Archbishop in good standing (22 Nov)
     const p = state.profiles.find((p) => p.id === payload.userId);
@@ -3212,10 +3220,13 @@ export function referenceIndex(references) {
 // near certain. A person still confirms from the photo before any record
 // changes, so a close spelling is never linked automatically.
 export function referenceMatches(index, row, role = "pastor") {
-  const exact = (index.byName.get(normalName(row.name)) || []).filter(p => p.role === role);
+  // Office, 19 Dec: someone signing up as a bishop who is a pastor on our records is still
+  // offered that record (the office confirms the new bishop); bishop records come first.
+  const fits = (p) => p.role === role || (role === "bishop" && p.role === "pastor");
+  const exact = (index.byName.get(normalName(row.name)) || []).filter(fits);
   // Suggestions only: omitted middle names and spelling variations still need
   // the member's explicit photo confirmation. Never silently claim a record.
-  const candidates = exact.length ? exact : index.all.filter(p => p.role === role && namesAlike(p.name, row.name));
+  const candidates = (exact.length ? exact : index.all.filter(p => fits(p) && namesAlike(p.name, row.name))).sort((a, b) => Number(a.role !== role) - Number(b.role !== role));
   return candidates
     .map((p) => ({
       reference: p,

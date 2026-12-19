@@ -2426,6 +2426,8 @@ function RegistrationForm({
                       <p>
                         Thank you for confirming. Your existing record will be updated with the
                         details you give here. Check them below.{" "}
+                        {/* Office, 19 Dec: a pastor on our records signing up as a bishop. */}
+                        {data.role === "bishop" && everyoneIndex.byId.get(data.referenceId)?.role === "pastor" && <>Our records show you as a pastor; the office will confirm you as a bishop.{" "}</>}
                         <button type="button" className="reg-text" onClick={() => set("referenceId", "")}>
                           Not me
                         </button>
@@ -2440,7 +2442,7 @@ function RegistrationForm({
                               <div>
                                 <b>{ref.name}</b>
                                 <small>
-                                  {[ref.denomination, ref.city, ref.country].filter(Boolean).join(" · ")}
+                                  {[ref.role !== data.role && titleFor(ref), ref.denomination, ref.city, ref.country].filter(Boolean).join(" · ")}
                                 </small>
                                 <button type="button" className="reg-primary" onClick={() => adopt(ref)}>
                                   Yes, this is me
