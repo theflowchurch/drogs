@@ -261,3 +261,12 @@ test('16 Dec: Kevin Mensah\'s record loses Bishop Glen and Sowah\'s photo, even 
   assert.equal(p.bishop, 'Phillippa-Marka Coker'); assert.equal(p.image, 'k1.webp'); assert.ok(!p.photo);
   assert.equal(syncRoll(s, more, 'x'), null, 'runs once; nothing more to change');
 });
+test('19 Dec: Bishop Isaac Koranteng and his pastors get Ghana where their records had no country, and only there', async () => {
+  const { syncRoll } = await import('../../src/registration/model.mjs');
+  const more = [...refs, { id: 'B219', role: 'bishop', name: 'Isaac Koranteng', ...base, country: '' }, { id: 'P3224', role: 'pastor', name: 'A Pastor', bishop: 'Isaac Koranteng', ...base, country: '' }, { id: 'P4666', role: 'pastor', name: 'B Pastor', bishop: 'Isaac Koranteng', ...base, country: 'Togo' }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, more, 'x').officeFixes.filter((f) => f !== 'koranteng-ghana-2026-12-19');
+  let s = { ...emptyState(), year: 2027, officeFixes: done };
+  s = syncRoll(s, more, 'x');
+  assert.deepEqual(s.overrides.B219, { country: 'Ghana' }); assert.deepEqual(s.overrides.P3224, { country: 'Ghana' });
+  assert.equal(s.overrides.P4666, undefined, 'a country already given stays');
+});

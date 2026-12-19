@@ -345,6 +345,9 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   { id: 'qodesh-to-ud-2026-12-14', moveChurches: { match: '^qodesh', from: 'First Love', to: 'United Denominations' } },
   // Office, 16 Dec: Pastor Kevin Mensah's record still had Bishop Glen Kwame Opoku and Sowah's
   // photo; it goes back to what our list holds (Bishop Phillippa-Marka Coker, his own portrait).
+  // Office, 19 Dec: Bishop Isaac Koranteng and his pastors (First Love Campuses) are in Ghana; their
+  // records had no country. Only a blank is filled, and their own answer when they register wins.
+  { id: 'koranteng-ghana-2026-12-19', fillBlank: [{ ids: ['B219','P3224','P4666','PF79','P3645','Sc13f7b33','PNb4979e641b6a','P4669','P1018','P973','P1442','P4670','S979b52f5','P1979','P2942','S146d05cb','P4672','PNd7b2ba667567','P4289','P4674','P2928','P4675','P3618','P4676','P3852','P4677','P3142','P4678','P4680','P4681','P3962','P514','PN8d8b40b7d769','P4682','S803c02ab','P4684','P353','P4326','P3445','P4685','S5c88b065','PNc05fe50133ad','PN5e09d64649bf','PN12a4884139f0','PNcac22be23559'], fields: { country: 'Ghana' } }] },
   { id: 'kevin-mensah-record-2026-12-16', clearFields: [{ id: 'P2584', fields: ['photo', 'memberPhoto', 'bishop'] }] },
   { id: 'eddie-adiamah-2026-12-14', relink: [{ userId: 'c697ea45-593b-49f9-a6e3-dd80b988e671', from: 'P1109', to: 'P1078', useRecord: true }],
     correctSignUp: [{ userId: 'd72a1b0e-afea-4758-b7d6-41caa04f5b10', data: { organization: 'United Denominations', gender: 'male' } }] },
@@ -422,6 +425,14 @@ export function syncRoll(state, people, version) {
     const email = (next.registrations || []).find((r) => r.userId === userId)?.data?.email;
     if (next.contacts?.[from] && (!next.contacts[from].email || next.contacts[from].email === email)) { const { [from]: _, ...rest } = next.contacts; next.contacts = rest; }
     for (const r of next.registrations) if (r.userId === userId && r.year === next.year) syncReference(next, r);
+  }
+  // Office, 19 Dec: a field our list left blank is filled in, without becoming the office's.
+  for (const fix of fixes) for (const { ids: list, fields } of fix.fillBlank || []) for (const id of list) {
+    const rec = [...people, ...(state.extraReferences || [])].find((p) => p.id === id);
+    if (!rec) continue;
+    const o = next.overrides[id] || {};
+    const add = Object.fromEntries(Object.entries(fields).filter(([k]) => !String(o[k] ?? rec[k] ?? '').trim()));
+    if (Object.keys(add).length) next.overrides[id] = { ...o, ...add };
   }
   // Office, 16 Dec: fields on a record that go back to what our list holds, even if the office set them.
   for (const fix of fixes) for (const { id, fields } of fix.clearFields || []) {
