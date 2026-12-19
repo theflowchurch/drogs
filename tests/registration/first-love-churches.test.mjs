@@ -1,0 +1,41 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyState, syncRoll } from '../../src/registration/model.mjs';
+import { DENOMINATION_SITES, churchOfDenomination, denominationPeople } from '../../src/registration/denomination-sites.mjs';
+import { firstLoveList, offeredChurches } from '../../src/registration/first-love-churches.mjs';
+
+// Office, 19 Dec: each First Love Movement group is its own church with its own page.
+const fl = { organization: 'First Love', denomination: 'First Love Church', city: 'Accra', country: 'Ghana' };
+const refs = [
+  { id: 'B229', role: 'bishop', name: 'Paul Ackuaku', ...fl, country: "Côte d'Ivoire" },
+  { id: 'P900', role: 'pastor', name: 'Ivory Pastor', bishop: 'Paul Ackuaku', ...fl, country: "Côte d'Ivoire" },
+  { id: 'B221', role: 'bishop', name: 'Jennis Opoku', ...fl, country: 'Sierra Leone' },
+  { id: 'P901', role: 'pastor', name: 'Salone Pastor', bishop: 'Jennis Opoku', ...fl, country: 'Sierra Leone' },
+  { id: 'B999', role: 'bishop', name: 'Ud Bishop', organization: 'United Denominations', denomination: 'Tell Them Church', city: 'Berlin', country: 'Germany' },
+];
+
+test('19 Dec: First Love Church people take their group\'s church; UD churches of the same name are untouched', () => {
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, refs, 'x').officeFixes.filter((f) => f !== 'first-love-churches-2026-12-19');
+  let s = { ...emptyState(), year: 2027, officeFixes: done, catalog: { organizations: ['First Love', 'United Denominations'], denominations: { 'First Love': ['First Love Church', 'Go Church', 'La Belle Eglise', 'Primero Amor'], 'United Denominations': ['Tell Them Church'] }, groups: {}, logos: {} } };
+  s = syncRoll(s, refs, 'x');
+  assert.equal(s.overrides.B229.denomination, 'La Belle Eglise FL');
+  assert.equal(s.overrides.P900.denomination, 'La Belle Eglise FL', 'a pastor follows his bishop');
+  assert.equal(s.overrides.B221.denomination, 'Tell Them Church FL');
+  assert.equal(s.overrides.P901.denomination, 'Tell Them Church FL');
+  assert.equal(s.overrides.B999, undefined, 'the UD Tell Them Church stays');
+  const list = s.catalog.denominations['First Love'];
+  assert.ok(list.includes('First Love Center') && list.includes('La Belle Eglise FL') && list.includes('Go Church'));
+  assert.deepEqual(offeredChurches('First Love', list).filter((d) => ['First Love Church', 'La Belle Eglise'].includes(d)), [], 'no longer offered to choose');
+  assert.ok(offeredChurches('First Love', list, 'First Love Church').includes('First Love Church'), 'kept for someone who has it');
+});
+
+test('19 Dec: every group church has a page; the old First Love Church address is First Love Center', () => {
+  for (const name of firstLoveList([])) assert.ok(churchOfDenomination(name), name);
+  assert.equal(churchOfDenomination('First Love Center'), 'firstlovecenter');
+  assert.equal(DENOMINATION_SITES.firstlovechurch.name, 'First Love Center');
+  assert.equal(churchOfDenomination('La Belle Eglise FL'), 'labelleeglisefl');
+  assert.equal(churchOfDenomination('La Belle Église'), 'labelleeglise');
+  assert.equal(churchOfDenomination('Tell Them Church'), 'tellthemchurch');
+  const snap = { overrides: { B229: { denomination: 'La Belle Eglise FL' }, P900: { denomination: 'La Belle Eglise FL' } }, hidden: [], roll: [] };
+  assert.deepEqual(denominationPeople(snap, 'labelleeglisefl', refs).map((p) => p.id).sort(), ['B229', 'P900']);
+});

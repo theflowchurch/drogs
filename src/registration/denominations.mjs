@@ -1,11 +1,7 @@
+import { firstLoveList } from './first-love-churches.mjs';
 // Generated from the current submitted sheets by scripts/build-roll.mjs.
 export const DENOMINATIONS = {
-  "First Love": [
-    "First Love Church",
-    "Go Church",
-    "Go Ye Church",
-    "Jesus Gefunden"
-  ],
+  "First Love": firstLoveList(["First Love Church", "Go Church", "Go Ye Church", "Jesus Gefunden"]), // office, 19 Dec: one church per First Love Movement group
   "United Denominations": [
     "1000 Micro Church Network International",
     "American Missionary Church",

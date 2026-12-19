@@ -1,4 +1,5 @@
 import { cleanOrderGroups, withOrderGroups, NEW_BRANCH, firstLoveGroups, branchOf } from './order-choices.mjs';
+import { FIRST_LOVE_CHURCHES, firstLoveList } from './first-love-churches.mjs';
 import { ORGANISATIONS as ORDER_STRUCTURE } from './ministry-organisations.mjs';
 import { checkReceipt, keptRates } from './receipt-auto.mjs';
 import { DENOMINATIONS } from "./denominations.mjs";
@@ -347,6 +348,7 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // photo; it goes back to what our list holds (Bishop Phillippa-Marka Coker, his own portrait).
   // Office, 19 Dec: Bishop Isaac Koranteng and his pastors (First Love Campuses) are in Ghana; their
   // records had no country. Only a blank is filled, and their own answer when they register wins.
+  { id: 'first-love-churches-2026-12-19', firstLoveChurches: FIRST_LOVE_CHURCHES },
   { id: 'koranteng-ghana-2026-12-19', fillBlank: [{ ids: ['B219','P3224','P4666','PF79','P3645','Sc13f7b33','PNb4979e641b6a','P4669','P1018','P973','P1442','P4670','S979b52f5','P1979','P2942','S146d05cb','P4672','PNd7b2ba667567','P4289','P4674','P2928','P4675','P3618','P4676','P3852','P4677','P3142','P4678','P4680','P4681','P3962','P514','PN8d8b40b7d769','P4682','S803c02ab','P4684','P353','P4326','P3445','P4685','S5c88b065','PNc05fe50133ad','PN5e09d64649bf','PN12a4884139f0','PNcac22be23559'], fields: { country: 'Ghana' } }] },
   { id: 'kevin-mensah-record-2026-12-16', clearFields: [{ id: 'P2584', fields: ['photo', 'memberPhoto', 'bishop'] }] },
   { id: 'eddie-adiamah-2026-12-14', relink: [{ userId: 'c697ea45-593b-49f9-a6e3-dd80b988e671', from: 'P1109', to: 'P1078', useRecord: true }],
@@ -433,6 +435,39 @@ export function syncRoll(state, people, version) {
     const o = next.overrides[id] || {};
     const add = Object.fromEntries(Object.entries(fields).filter(([k]) => !String(o[k] ?? rec[k] ?? '').trim()));
     if (Object.keys(add).length) next.overrides[id] = { ...o, ...add };
+  }
+  // Office, 19 Dec: each First Love Movement group is its own church with its own page. Everyone
+  // whose church was "First Love Church" takes their group's church (a pastor his bishop's group),
+  // on their record and their sign-ups, and First Love's list of churches offers the group churches.
+  for (const fix of fixes) if (fix.firstLoveChurches) {
+    const churchOf = fix.firstLoveChurches, old = (d) => normalName(d || '') === 'first love church';
+    const list = withOrderGroups(directoryPeople(next, people), next.pageStructure || ORDER_STRUCTURE, orderChoicesOf(next));
+    const records = new Map(), users = new Map();
+    for (const p of list) {
+      if (p.organization !== 'First Love' || !old(p.denomination)) continue;
+      const to = (p.orderGroups || []).map((g) => churchOf[g]).find(Boolean);
+      if (!to) continue;
+      if (String(p.id).startsWith('new:')) users.set(p.id.slice(4), to); else records.set(p.id, to);
+      if (p.registration?.userId) users.set(p.registration.userId, to);
+    }
+    for (const [id, to] of records) {
+      const o = next.overrides[id] || {};
+      next.overrides[id] = { ...o, denomination: to, _officeFields: [...new Set([...(o._officeFields || []), 'denomination'])] };
+    }
+    next.extraReferences = (next.extraReferences || []).map((x) => records.has(x.id) ? { ...x, denomination: records.get(x.id) } : x);
+    // A sign-up still in progress follows its record, or its bishop's church.
+    const bishopOf = new Map((next.profiles || []).filter((p) => records.has(p.referenceId)).map((p) => [p.id, records.get(p.referenceId)]));
+    for (const [u, to] of users) bishopOf.set(u, to);
+    next.registrations = (next.registrations || []).map((r) => {
+      const d = r.data || {};
+      const to = users.get(r.userId) || records.get(d.referenceId) || (d.role === 'pastor' ? bishopOf.get(d.bishopId) : '');
+      return to && old(d.denomination) ? { ...r, data: { ...d, denomination: to, ...(old(d.church) ? { church: to } : {}) } } : r;
+    });
+    if (next.catalog?.denominations?.['First Love']) {
+      const logo = next.catalog.logos?.['First Love Church'];
+      next.catalog = { ...next.catalog, denominations: { ...next.catalog.denominations, 'First Love': firstLoveList(next.catalog.denominations['First Love']) },
+        ...(logo ? { logos: { ...next.catalog.logos, ...Object.fromEntries(Object.values(churchOf).filter((n) => !next.catalog.logos[n]).map((n) => [n, logo])) } } : {}) };
+    }
   }
   // Office, 16 Dec: fields on a record that go back to what our list holds, even if the office set them.
   for (const fix of fixes) for (const { id, fields } of fix.clearFields || []) {

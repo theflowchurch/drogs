@@ -116,7 +116,8 @@ import { rosterFrom, publicRosterFrom } from "./live-roster.mjs";
 import PageStructure from "./PageStructure.jsx";
 import OrderGroupsPicker from "./OrderGroupsPicker.jsx";
 import NewDenomination, { NEW_DENOMINATION } from "./NewDenomination.jsx";
-import { orderGroupsOf, withOrderGroups, inGroup, groupNames, branchName } from "./order-choices.mjs";
+import { orderGroupsOf, withOrderGroups, inGroup, groupNames, branchName, startingGroups } from "./order-choices.mjs";
+import { groupOfChurch, offeredChurches } from "./first-love-churches.mjs";
 import { ORGANISATIONS as ORDER_STRUCTURE } from "./ministry-organisations.mjs";
 const RosterContext = createContext(people);
 // The office home is the office page already open: its address is never written in
@@ -309,7 +310,7 @@ function ProfileEditor({ current, state, actor, perform, onDone }) {
   const bishops = signupBishopChoices(state.bishops || [], overlayReferences(rosterFrom(state, people), state), f.organization);
   const pickBishop = (b) => { const parts = (b?.name || "").trim().split(/\s+/); setF((x) => ({ ...x, bishopId: b?.id || "", bishopFirstName: b ? parts.slice(0, -1).join(" ") : "", bishopLastName: b ? parts.at(-1) || "" : "" })); };
   const changedBishop = d.role === "pastor" && f.bishopId && f.bishopId !== d.bishopId;
-  const denominations = catalog.denominations[f.organization] || [];
+  const denominations = offeredChurches(f.organization, catalog.denominations[f.organization] || [], f.denomination);
   const save = () => perform("update", { ...f, photoConfirmed: true }, "Your details were updated.").then((ok) => ok && onDone());
   const warnings = memberWarnings(catalog, { ...d, ...f, role: d.role }, d.role === "pastor" ? chosenBishopRecord(state, f.bishopId || d.bishopId, bishops.find((b) => b.id === (f.bishopId || d.bishopId))) : null);
   return (
@@ -2103,6 +2104,8 @@ function RegistrationForm({
         firstName: "",
         lastName: "",
         denomination: church?.denomination || "",
+        // Office, 19 Dec: a bishop signing up from a First Love Movement church's page starts in its group.
+        ...(groupOfChurch(church?.denomination) ? { orderGroups: startingGroups(state.pageStructure || ORDER_STRUCTURE, "", groupOfChurch(church?.denomination)) } : {}),
         country: "",
         city: "",
         photoConfirmed: false,
@@ -2497,7 +2500,7 @@ function RegistrationForm({
                       required
                     >
                       <option value="">Select denomination</option>
-                      {(catalog.denominations[data.organization] || []).map((d) => (
+                      {offeredChurches(data.organization, catalog.denominations[data.organization] || [], data.denomination).map((d) => (
                         <option key={d} value={d}>{caps(d)}</option>
                       ))}
                       {data.role === "bishop" && <option value={NEW_DENOMINATION}>My denomination is not listed…</option>}
@@ -2532,7 +2535,7 @@ function RegistrationForm({
                 <YearFields data={data} set={set} />
                 {data.role === "bishop" && (
                   <Field label="Your groups on the Order of Bishops" wide>
-                    <OrderGroupsPicker structure={state.pageStructure || ORDER_STRUCTURE} value={data.orderGroups ?? orderGroupsOf(state.pageStructure || ORDER_STRUCTURE, data.referenceId)} onChange={(v) => set("orderGroups", v)} branch={branchName(data.denomination || church?.config?.name, data.country)} />
+                    <OrderGroupsPicker structure={state.pageStructure || ORDER_STRUCTURE} value={data.orderGroups ?? startingGroups(state.pageStructure || ORDER_STRUCTURE, data.referenceId, groupOfChurch(data.denomination || church?.denomination))} onChange={(v) => set("orderGroups", v)} branch={branchName(data.denomination || church?.config?.name, data.country)} />
                   </Field>
                 )}
                 {data.role === "pastor" && (

@@ -36,6 +36,13 @@ export function branchOf(structure, person) {
   return name ? firstLoveGroups(structure).find((x) => sameBranch(x, name))?.name || name : '';
 }
 
+// The group a new bishop starts with: the First Love Movement group of the church he chose.
+export function startingGroups(structure, rosterId, groupName) {
+  const mine = orderGroupsOf(structure, rosterId);
+  if (mine.length || !groupName) return mine;
+  const g = firstLoveGroups(structure).find((x) => x.name === groupName);
+  return g ? [{ slug: g.slug, role: '' }] : [];
+}
 // The groups (and roles) a listed bishop is in today, to start their choice from.
 export function orderGroupsOf(structure, rosterId) {
   if (!rosterId) return [];

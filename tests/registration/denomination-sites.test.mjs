@@ -46,10 +46,11 @@ test('all submitted denomination names have a site and every directory is isolat
  const names=new Set(Object.values(DENOMINATION_SITES).flatMap(s=>s.denominations.map(normalName)));
  // The Affiliated Denominations' churches (office, 17 Nov) have no church site of their own.
  for(const name of Object.entries(DENOMINATIONS).filter(([o])=>o!=='Affiliated Denominations').flatMap(([,d])=>d).filter(n=>!WITHOUT_CHURCH_SITE.includes(n)))assert.ok(names.has(normalName(name)),`Missing submitted denomination: ${name}`);
- const records=Object.entries(DENOMINATION_SITES).map(([path,site],i)=>({...p,id:path,role:i%2?'bishop':'pastor',denomination:site.denominations[0]}));
+ const records=Object.entries(DENOMINATION_SITES).filter(([,s])=>!s.alias).map(([path,site],i)=>({...p,id:path,role:i%2?'bishop':'pastor',denomination:site.denominations[0]}));
  const snapshot={referencePeople:records,overrides:{},hidden:[]};
  for(const [path,site] of Object.entries(DENOMINATION_SITES)){
-  assert.match(path,/^[a-z0-9]+$/);assert.ok(!organizationSitePaths.includes(path),'Denomination route must not replace an organization umbrella');
+  assert.match(path,/^[a-z0-9]+$/);
+  if(site.alias)continue; // office, 19 Dec: the old First Love Church address is First Love Center's pageassert.ok(!organizationSitePaths.includes(path),'Denomination route must not replace an organization umbrella');
   assert.deepEqual(denominationPeople(snapshot,path).map(p=>p.id),[path],`Cross-denomination records in ${site.name}`);
  }
 });
@@ -68,7 +69,8 @@ test('every denomination site has its own landing composition',async()=>{
  const {LANDING_STYLES}=await import('../../src/registration/denomination-landing-styles.mjs');
  assert.ok(LANDING_STYLES.length>=70); // one per church page; fewer after the office joined duplicate churches (19 Nov) and made United Reasonable Service Church one denomination (26 Nov)assert.equal(new Set(LANDING_STYLES.map(s=>s.id)).size,LANDING_STYLES.length);
  const counts=new Map(LANDING_STYLES.map(s=>[s.id,0]));
- for(const config of Object.values(DENOMINATION_SITES))if(config.homeLayout)counts.set(config.homeLayout,counts.get(config.homeLayout)+1);
+ // Office, 19 Dec: the First Love Movement churches share First Love Church's design.
+ for(const config of Object.values(DENOMINATION_SITES).filter(c=>!c.firstLoveGroup||c.name==='First Love Center'&&!c.alias))if(config.homeLayout)counts.set(config.homeLayout,counts.get(config.homeLayout)+1);
  for(const [id,count] of counts){assert.ok(count>=1,`Unused style ${id}`);assert.ok(count<=1,`More than one site uses ${id}`);}
 });
 

@@ -2,9 +2,17 @@ import { normalName, overlayReferences, isLay, bySurname, byMinisterTitle, title
 import { publicRosterFrom } from './live-roster.mjs';
 import { headFirst } from './denomination-heads.mjs';
 import denominationCatalog from './denomination-catalog.json' with { type: 'json' };
+import { NEW_FIRST_LOVE_CHURCHES } from './first-love-churches.mjs';
 
+// Office, 19 Dec: each First Love Movement group has its own page, in First Love Church's
+// design. The First Love Church page became First Love Center's (its address still works).
+const firstLove = denominationCatalog.find((s) => s.path === 'firstlovechurch');
+const pathOfName = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+const firstLoveSite = (name) => { const { path, ...site } = firstLove; return { ...site, name, shortName: name, subtitle: '', denominations: [name], firstLoveGroup: true }; };
 const CHURCH_SITES = {
-  ...Object.fromEntries(denominationCatalog.map(({ path, ...site }) => [path, site])),
+  ...Object.fromEntries(NEW_FIRST_LOVE_CHURCHES.map((name) => [pathOfName(name), name === 'First Love Center' ? { ...firstLoveSite(name), denominations: ['First Love Center', 'First Love Church'] } : firstLoveSite(name)])),
+  // The old address shows First Love Center, and anyone still under the old name "First Love Church".
+  ...Object.fromEntries(denominationCatalog.map(({ path, ...site }) => [path, path === 'firstlovechurch' ? { ...firstLoveSite('First Love Center'), denominations: ['First Love Center', 'First Love Church'], alias: 'firstlovecenter' } : site])),
   lighthousechapelinternational: {
     homeConcept: 2,
     name: 'Lighthouse Chapel International', shortName: 'Lighthouse Chapel', subtitle: 'International',
@@ -101,5 +109,5 @@ export function churchPlacement(catalog, site, groupNames = {}) {
 export const inChurch = (church, p) => !church || (church.denomination || !church.organization
   ? church.names.has(normalName(p.denomination))
   : normalName(p.organization) === normalName(church.organization));
-export const churchOfDenomination = denomination => Object.keys(DENOMINATION_SITES)
+export const churchOfDenomination = denomination => Object.keys(DENOMINATION_SITES).filter(key => !DENOMINATION_SITES[key].alias)
   .find(key => DENOMINATION_SITES[key].denominations.some(d => normalName(d) === normalName(denomination))) || '';
