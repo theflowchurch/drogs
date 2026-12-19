@@ -117,6 +117,9 @@ export function withOrderGroups(list, structure, choices = {}) {
     for (const p of cards) {
       if (home && groupOf.get(p.rosterId) && groupOf.get(p.rosterId) !== home) continue;
       if (p.rosterId) add(p.rosterId, x.name); else if (p.name && p.bishop !== false) add(`name:${nameKey(p.name)}`, x.name);
+      // Office, 19 Dec: a card whose record was replaced by a new one (Bishop Joshua Heward-Mills's
+      // card still points to his old record) is found by the bishop's name.
+      if (p.rosterId && !groupOf.has(p.rosterId) && p.name && p.bishop !== false) add(`name:${nameKey(p.name)}`, x.name);
     }
   }
   // As on the pages (10 Dec): Emeritus stays, and a kind of group he chose none of stays as it was.
@@ -128,8 +131,14 @@ export function withOrderGroups(list, structure, choices = {}) {
   const own = (p) => byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || (p.role === 'bishop' ? byPerson.get(`name:${nameKey(p.name)}`) : null) || null;
   const bishops = new Map();
   for (const p of list) if (p.role === 'bishop' && own(p)) bishops.set(nameKey(p.name), own(p));
+  // Office, 19 Dec: a bishop renamed on her record (Joy-Philippe Bruce is now Joy Bruce) keeps the
+  // pastors who still name her the old way: same first and last name, and no other bishop like it.
+  const ends = (s) => { const w = nameKey(s).split(' ').filter(Boolean); return w.length ? `${w[0]} ${w[w.length - 1]}` : ''; };
+  const byEnds = new Map();
+  for (const [k, g] of bishops) { const e = ends(k); byEnds.set(e, byEnds.has(e) ? null : g); }
+  const bishopGroups = (name) => bishops.get(nameKey(name)) || (name ? byEnds.get(ends(name)) || undefined : undefined);
   return list.map((p) => {
-    const groups = p.role === 'bishop' ? own(p) : bishops.get(nameKey(p.bishop));
+    const groups = p.role === 'bishop' ? own(p) : bishopGroups(p.bishop);
     return groups?.size ? { ...p, orderGroups: [...groups] } : p;
   });
 }

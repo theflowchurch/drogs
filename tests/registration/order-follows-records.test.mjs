@@ -56,3 +56,26 @@ test('Admin\'s group filter follows the same rule', async () => {
   assert.match(of('B35'), /Emeritus/);
   assert.match(of('B35'), /Ghana Central/);
 });
+
+test('19 Dec: a bishop whose card points to his old record, and one renamed on her record, keep their pastors in their groups', async () => {
+  const { withOrderGroups } = await import('../../src/registration/order-choices.mjs');
+  const { ORGANISATIONS } = await import('../../src/registration/ministry-organisations.mjs');
+  const base = { denomination: 'First Love Church', organization: 'First Love', country: 'Ghana', group: 'First Love' };
+  // Bishop Joshua Heward-Mills: his card is B194, his current record a new one (B194 is no longer on the list).
+  const list = [
+    { id: 'Xnew', role: 'bishop', name: 'Joshua Heward-Mills', ...base },
+    { id: 'P1', role: 'pastor', name: 'Pastor One', bishop: 'Joshua Heward-Mills', ...base },
+    { id: 'B323', role: 'bishop', name: 'Joy Bruce', ...base },
+    { id: 'P2', role: 'pastor', name: 'Pastor Two', bishop: 'Joy-Philippe Bruce', ...base },
+    { id: 'P3', role: 'pastor', name: 'Pastor Three', bishop: 'Someone Unknown', ...base },
+  ];
+  const out = withOrderGroups(list, ORGANISATIONS, {});
+  const of = (id) => out.find((p) => p.id === id).orderGroups || [];
+  assert.ok(of('Xnew').includes('First Love Center'), 'the bishop, found by name');
+  assert.ok(of('P1').includes('First Love Center'), 'his pastors follow');
+  assert.ok(of('P2').includes('First Love Campuses'), 'pastors who name her the old way follow her');
+  assert.deepEqual(of('P3'), [], 'nobody else is moved');
+  // While the old record is still on the list, the card belongs to it, not to a namesake.
+  const both = withOrderGroups([{ id: 'B194', role: 'bishop', name: 'Joshua Heward-Mills', ...base }, ...list], ORGANISATIONS, {});
+  assert.ok(both.find((p) => p.id === 'B194').orderGroups.includes('First Love Center'));
+});
