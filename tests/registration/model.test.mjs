@@ -1145,3 +1145,14 @@ test("19 Dec: a pastor on our records who signs up as a bishop is offered the re
   assert.equal(rec.role, "bishop");
   assert.equal(rec.bishop, "", "no longer anyone's pastor");
 });
+test("19 Dec: a Reverend on our records who signs up as a bishop is offered the record too; the office confirms him", () => {
+  const refs = [{ id: "P8", role: "pastor", title: "Rev.", name: "Yaw Boateng", organization: "First Love", bishop: "Ama Bishop" }];
+  assert.deepEqual(referenceMatches(referenceIndex(refs), { name: "Yaw Boateng" }, "bishop").map((m) => m.reference.id), ["P8"]);
+  let s = applyAction(emptyState(), bishop, "submit", { ...profile(bishop, "bishop", "Yaw Boateng"), referenceId: "P8" }, undefined, refs);
+  assert.equal(s.registrations[0].data.referenceId, "P8");
+  assert.equal(s.profiles[0].bishopApproved, false);
+  s = applyAction(s, office, "approveBishop", { userId: bishop.id }, undefined, refs);
+  const rec = overlayReferences(refs, s).find((p) => p.id === "P8");
+  assert.equal(rec.role, "bishop");
+  assert.equal(titleFor(rec), "Bishop");
+});
