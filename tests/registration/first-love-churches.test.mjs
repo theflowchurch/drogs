@@ -51,3 +51,11 @@ test('19 Dec: Bishop Armar is UD, and UD\'s Others International Church leaves t
   assert.ok(!s.catalog.denominations['First Love'].includes('Others International Church'));
   assert.ok(s.catalog.denominations['United Denominations'].includes('Others International Church'));
 });
+
+test('19 Dec: pastors in the Reverend uniform are listed as Reverends', () => {
+  const recs = [{ id: 'P4523', role: 'pastor', name: 'Clement Lahenor', title: 'Pastor', organization: 'First Love', denomination: 'First Love Center' }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, recs, 'x').officeFixes.filter((f) => f !== 'collar-reverends-2026-12-19');
+  const s = syncRoll({ ...emptyState(), year: 2027, officeFixes: done }, recs, 'x');
+  assert.equal(s.overrides.P4523.title, 'Rev.');
+  assert.ok(s.overrides.P4523._officeFields.includes('title'));
+});
