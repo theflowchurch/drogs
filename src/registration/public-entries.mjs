@@ -34,11 +34,11 @@ export function pastorEntries(people) {
     const rev = /rev/i.test(p.title || '');
     return { rosterId: p.id, name: p.name, title: p.title || 'Pastor', image: p.image || '', photo: p.photo || '', denomination: p.denomination || '',
       church: p.denomination || '', logo: churchLogo(p.denomination), branch: p.branch || '', appointed: p.yearAppointed || '', ordained: rev ? p.yearOrdained || '' : '',
-      bishop: b ? b.name : p.bishop || '', details: [
+      bishop: b ? b.name : p.bishop || '', ...(b?.title === 'Lay President' ? { bishopTitle: 'Lay President' } : {}), details: [
       { label: 'Church', value: p.denomination, logo: churchLogo(p.denomination) },
       ...(p.branch ? [{ label: 'Branch', value: p.branch }] : []),
       /rev/i.test(p.title || '') ? { label: 'Ordained', value: p.yearOrdained || '' } : { label: 'Appointed', value: p.yearAppointed || '' },
-      { label: 'Overseeing Bishop', value: b ? `${b.title || 'Bishop'} ${b.name}` : p.bishop || '' },
+      { label: b?.title === 'Lay President' ? 'Lay President' : 'Overseeing Bishop', value: b ? `${b.title || 'Bishop'} ${b.name}` : p.bishop || '' },
     ] };
   }).sort(byName);
 }

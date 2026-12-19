@@ -24,7 +24,7 @@ export function Card({ person, fallback, hideChurch = false }) {
       <strong>{person.name}</strong>
       {person.church && !hideChurch && <span className="bl-card-church">{person.logo && <img src={`${base}/${person.logo}`} alt=""/>}<span>{person.church}</span></span>}
       {person.branch && <span className="bl-card-branch">{person.branch}</span>}
-      {person.bishop && <span className="bl-card-bishop">Bishop – {person.bishop}</span>}
+      {person.bishop && <span className="bl-card-bishop">{person.bishopTitle || 'Bishop'} – {person.bishop}</span>}
       {(person.appointed || person.ordained || person.consecrated) && <span className="org-years">
         {person.appointed && <span className="org-consecrated">Appointed {person.appointed}</span>}
         {person.ordained && <span className="org-consecrated">Ordained {person.ordained}</span>}

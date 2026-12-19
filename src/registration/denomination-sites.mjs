@@ -79,11 +79,15 @@ export function denominationPeople(snapshot, site, fallback = []) {
 }
 export const ministerSections = (people, { q = '', city = '', gender = '' } = {}) => {
   const words = normalName(q).split(' ').filter(Boolean);
+  const lay = new Set(people.filter(isLay).map(p => normalName(p.name)));
   const matches = people.filter(p => (!city || p.city === city) && (!gender || p.gender === gender) && words.every(w => normalName(`${p.name} ${p.city || ''} ${p.country || ''} ${p.branch || ''}`).includes(w)));
   return {
     // Office, 22 Nov: the church's head bishop first (as on the Order of Pastors), then A to Z.
     bishops: matches.filter(p => p.role === 'bishop' && !isLay(p)).sort(headFirst(bySurname)),
-    pastors: matches.filter(p => p.role === 'pastor' || isLay(p)).sort(byMinisterTitle),
+    // Office, 19 Dec: a lay president leads his church's pastors, so he comes first; his pastors'
+    // cards name him as their Lay President, not their bishop.
+    pastors: matches.filter(p => p.role === 'pastor' || isLay(p)).sort((a, b) => (isLay(b) ? 1 : 0) - (isLay(a) ? 1 : 0) || byMinisterTitle(a, b))
+      .map(p => lay.has(normalName(p.bishop || '')) ? { ...p, bishopTitle: 'Lay President' } : p),
   };
 };
 
