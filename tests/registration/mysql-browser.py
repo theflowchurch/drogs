@@ -47,7 +47,7 @@ with sync_playwright() as p:
             page.get_by_label(label, exact=True).fill(value)
         page.get_by_label('Gender',exact=True).select_option('male')
         page.get_by_label('Organization',exact=True).select_option('First Love')
-        page.get_by_label('Denomination',exact=True).select_option('First Love Church')
+        page.get_by_label('Denomination',exact=True).select_option('First Love Center')
         # 22 Nov: branch (from the list, or typed) and the years are required.
         page.get_by_label('Branch',exact=True).select_option('__new_branch__') if page.get_by_label('Branch',exact=True).evaluate("e => e.tagName") == 'SELECT' else page.get_by_label('Branch',exact=True).fill('Accra Central')
         if page.get_by_label('Your branch name',exact=True).count(): page.get_by_label('Your branch name',exact=True).fill('Accra Central')
