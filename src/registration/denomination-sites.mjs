@@ -23,6 +23,16 @@ const CHURCH_SITES = {
     name: 'Pleasant Surprise Church International', shortName: 'Pleasant Surprise Church International', subtitle: '',
     denominations: ['Pleasant Surprise', 'Pleasant Surprise Church International'], logo: 'assets/denominations/pleasant-surprise-cleaned.webp', accent: '#49305b', directoryAction: 'Meet our bishops & pastors', directoryHeading: 'Meet our ministers.',
   },
+  // Office, 19 Dec: the four small UD Europe churches get their own pages.
+  ...Object.fromEntries([
+    ['Deep Love Church International', '#7a2e4d', 1, 'pleasantsurprise'],
+    ['If I Live I Live For You Church Int', '#2f5d50', 2, 'gochurch'],
+    ['Together Forever Church Int', '#3b4a7a', 1, 'pleasantsurprise'],
+    ['Why Worry Church Int', '#6b4f2a', 2, 'gochurch'],
+  ].map(([name, accent, homeConcept, visualStyle]) => [pathOfName(name), {
+    homeConcept, visualStyle, name, shortName: name, subtitle: '', denominations: [name], logo: '', accent,
+    directoryAction: 'View licensed ministers', directoryHeading: 'Licensed ministers',
+  }])),
   gochurch: {
     homeConcept: 2,
     name: 'Go Church', shortName: 'Go Church', subtitle: '',
