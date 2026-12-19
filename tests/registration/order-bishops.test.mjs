@@ -109,7 +109,7 @@ test('24 Nov: blocked people are refused at sign-up; close names are held for th
   s = applyAction(s, office, 'allowHeld', { userId: 'u2' });
   assert.equal(s.registrations.find((x) => x.userId === 'u2').blockHold, '');
 });
-test('27 Nov: on their account members change everything but their name, organization and church included', async () => {
+test('27 Nov: on their account members change their details, organization and church included (and their name, 19 Dec)', async () => {
   const { applyAction, emptyState } = await import('../../src/registration/model.mjs');
   const me = { id: 'm1', email: 'ama@example.com' };
   const form = { role: 'pastor', title: 'Pastor', firstName: 'Ama', lastName: 'Mensah', gender: 'female', email: me.email, phone: '+233244000000', dob: '1985-03-14', organization: 'United Denominations', denomination: 'Castle City Church', country: 'Ghana', city: 'Accra', church: 'Accra', yearAppointed: '2015', photo: 'm1/p.webp', photoConfirmed: true, consentedAt: '2026-11-27T00:00:00Z', bishopId: 'B1' };
@@ -117,7 +117,7 @@ test('27 Nov: on their account members change everything but their name, organiz
   s = applyAction(s, me, 'update', { organization: 'First Love', denomination: 'First Love Church', city: 'Kumasi', church: 'Kumasi Branch', gender: 'female', dob: '1984-01-02', firstName: 'Someone', lastName: 'Else', photoConfirmed: true }, undefined, []);
   const d = s.registrations[0].data;
   assert.deepEqual([d.organization, d.denomination, d.city, d.church, d.dob], ['First Love', 'First Love Church', 'Kumasi', 'Kumasi Branch', '1984-01-02']);
-  assert.equal(d.name, 'Ama Mensah', 'the name only changes through the office');
+  assert.equal(d.name, 'Someone Else', 'Office, 19 Dec: members change their own name too');
 });
 test('27 Nov: a bishop who moves church, country and organization is moved on every page, in Admin and the API', async () => {
   const { applyAction, applyDueChanges, emptyState, overlayReferences, directoryPeople } = await import('../../src/registration/model.mjs');

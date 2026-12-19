@@ -617,7 +617,7 @@ export function createApi({ pool, config, auth, storage, mailer, outbox = null, 
       const before = await readState(conn, true);
       if (!before.registrations.some(r => r.publicAt && Date.parse(r.publicAt) <= now)) return 0;
       const after = structuredClone(before);
-      const count = applyDueChanges(after, now);
+      const count = applyDueChanges(after, now, people);
       if (count) await persistState(conn, before, after);
       return count;
     });

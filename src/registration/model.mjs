@@ -1137,15 +1137,21 @@ let changeDelay = CHANGE_DELAY_MS;
 export const setChangeDelay = (ms) => { changeDelay = ms; }; // tests of older behaviour use 0
 export const changePending = (r, now = Date.now()) => Boolean(r?.publicAt) && Date.parse(r.publicAt) > now;
 export const publicData = (r, now = Date.now()) => changePending(r, now) ? r.shownData : r.data;
-function holdForPublic(state, r, previous, changed, now) {
-  if (!changeDelay && r.status === "confirmed") { syncReference(state, r, { changed }); addOwnDenomination(state, r); return; }
+// Office, 19 Dec: a bishop who changed his name: his pastors' records name him afresh.
+function followRename(state, r, references) {
+  if (!r.renameFrom) return;
+  renameOverseer(state, references, r.renameFrom, r.data.name);
+  delete r.renameFrom;
+}
+function holdForPublic(state, r, previous, changed, now, references = []) {
+  if (!changeDelay && r.status === "confirmed") { syncReference(state, r, { changed }); addOwnDenomination(state, r); followRename(state, r, references); return; }
   if (!r.publicAt) r.shownData = previous ? structuredClone(previous) : null;
   r.publicAt = new Date(Date.parse(now) + changeDelay).toISOString();
   r.pendingSync = changed === null || r.pendingSync === 'all' ? 'all' : [...new Set([...(r.pendingSync || []), ...changed])];
 }
 // Changes whose 30 minutes are up go onto the record (and a new denomination
 // onto the list). Returns how many registrations were brought up to date.
-export function applyDueChanges(state, now = Date.now()) {
+export function applyDueChanges(state, now = Date.now(), references = []) {
   let n = 0;
   for (const r of state.registrations || []) {
     if (!r.publicAt || Date.parse(r.publicAt) > now) continue;
@@ -1154,6 +1160,7 @@ export function applyDueChanges(state, now = Date.now()) {
     if (r.status !== "confirmed") continue;
     syncReference(state, r, { changed: r.pendingSync === 'all' || !r.pendingSync ? null : r.pendingSync });
     addOwnDenomination(state, r);
+    followRename(state, r, references);
     delete r.publicAt; delete r.shownData; delete r.pendingSync;
     n++;
   }
@@ -2048,8 +2055,14 @@ export function applyAction(
     );
     if (!r || r.status === "draft") throw Error("Submit your registration first.");
     // Name, date of birth and gender are fixed after submission (the office can correct them); a different bishop re-runs the match.
-    // Office, 27 Nov: members may correct their gender and date of birth; the name stays as registered.
-    const data = validateProfile({ ...r.data, ...payload, role: r.data.role, dob: payload.dob || r.data.dob, gender: payload.gender || r.data.gender, firstName: r.data.firstName, lastName: r.data.lastName }, actor.email, { catalog });
+    // Office, 27 Nov: members may correct their gender and date of birth.
+    // Office, 19 Dec: and their name (a new surname after marriage); their record keeps its link.
+    const firstName = payload.firstName === undefined ? r.data.firstName : String(payload.firstName).trim();
+    const lastName = payload.lastName === undefined ? r.data.lastName : String(payload.lastName).trim();
+    if (!firstName || !lastName) throw Error("Enter your first name and last name.");
+    const data = validateProfile({ ...r.data, ...payload, role: r.data.role, dob: payload.dob || r.data.dob, gender: payload.gender || r.data.gender, firstName, lastName }, actor.email, { catalog });
+    // A bishop's pastors follow his new name once it is public.
+    if (data.role === "bishop" && data.name !== r.data.name && !r.renameFrom) r.renameFrom = state.overrides?.[r.data.referenceId]?.name || references.find((p) => p.id === r.data.referenceId)?.name || r.data.name;
     if (!data.photoConfirmed) throw Error("Confirm your photo before saving.");
     // Office, 12 Dec: the same bishop saved again (by his record or his account) is not a new bishop.
     const newBishop = data.role === "pastor" && data.bishopId && !sameBishop(state, data.bishopId, r.data.bishopId);
@@ -2073,7 +2086,7 @@ export function applyAction(
     delete r.missingAtFinish; // their details now pass in full (8 Dec)
     const wasData = source.registrations.find((x) => x.userId === actor.id && x.year === state.year)?.data || {};
     detail = Object.fromEntries(Object.keys(payload).filter((k) => k in r.data && JSON.stringify(r.data[k]) !== JSON.stringify(wasData[k])).map((k) => [k, r.data[k]]));
-    holdForPublic(state, r, previous, Object.keys(payload), now);
+    holdForPublic(state, r, previous, Object.keys(payload), now, references);
   } else if (action === "approveBishop") {
     if (!actor.office && !isArchbishop(state, actor.id)) office(); // the office, or an Archbishop in good standing (22 Nov)
     const p = state.profiles.find((p) => p.id === payload.userId);

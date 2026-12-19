@@ -301,7 +301,7 @@ function ProfileEditor({ current, state, actor, perform, onDone }) {
   // Branch and years (office, 22 Nov): theirs, else what their existing record holds, for them to complete.
   const branchRoster = useMemo(() => overlayReferences(rosterFrom(state, people), state), [state]);
   const [rec] = useState(() => (d.referenceId && branchRoster.find((x) => x.id === d.referenceId)) || {});
-  const [f, setF] = useState({ gender: d.gender || "", dob: d.dob || "", title: d.title || "", organization: d.organization || "", denomination: d.denomination || "", country: d.country || "", city: d.city || "", phone: d.phone || "", bishopId: d.bishopId || "", bishopFirstName: d.bishopFirstName || "", bishopLastName: d.bishopLastName || "",
+  const [f, setF] = useState({ firstName: d.firstName || "", lastName: d.lastName || "", gender: d.gender || "", dob: d.dob || "", title: d.title || "", organization: d.organization || "", denomination: d.denomination || "", country: d.country || "", city: d.city || "", phone: d.phone || "", bishopId: d.bishopId || "", bishopFirstName: d.bishopFirstName || "", bishopLastName: d.bishopLastName || "",
     church: d.church || rec.branch || "", yearAppointed: String(d.yearAppointed || rec.yearAppointed || ""), yearOrdained: String(d.yearOrdained || rec.yearOrdained || ""), yearConsecrated: String(d.yearConsecrated || rec.yearConsecrated || "") });
   const [busyPhoto, setBusyPhoto] = useState(false), [problem, setProblem] = useState("");
   const set = (k, v) => setF((x) => ({ ...x, [k]: v, ...(k === "organization" ? { denomination: "" } : {}) }));
@@ -315,7 +315,9 @@ function ProfileEditor({ current, state, actor, perform, onDone }) {
   const warnings = memberWarnings(catalog, { ...d, ...f, role: d.role }, d.role === "pastor" ? chosenBishopRecord(state, f.bishopId || d.bishopId, bishops.find((b) => b.id === (f.bishopId || d.bishopId))) : null);
   return (
     <div className="reg-fields reg-office-form">
-      <p className="reg-field wide reg-small">Your name, {d.name}, was set when you registered. If it is incorrect, please let the office know.</p>
+      {/* Office, 19 Dec: members change their own name (a new surname after marriage). */}
+      <Field label="First name"><input required maxLength={80} value={f.firstName} onChange={(e) => set("firstName", e.target.value)} autoComplete="given-name" /></Field>
+      <Field label="Last name"><input required maxLength={80} value={f.lastName} onChange={(e) => set("lastName", e.target.value)} autoComplete="family-name" /></Field>
       <MemberWarnings items={warnings} />
       {/* Office, 27 Nov: members correct their own gender and date of birth. */}
       <Field label="Gender"><select value={f.gender} onChange={(e) => set("gender", e.target.value)}><option value="male">Male</option><option value="female">Female</option></select></Field>
@@ -2408,7 +2410,7 @@ function RegistrationForm({
                     autoComplete="family-name"
                   />
                 </Field>
-                {data.referenceId && <div className="reg-field wide reg-small" style={{ display: "block" }}>Your name is taken from your existing record. If it needs to change, please{" "}<button type="button" className="reg-text" style={{ display: "inline", padding: 0, font: "inherit", fontWeight: 600 }} onClick={() => contactOffice(`Please change my name on my record. It shows as ${data.name}; it should be: `)}>contact the office</button>.</div>}
+                {data.referenceId && <div className="reg-field wide reg-small" style={{ display: "block" }}>Your name is taken from your existing record. If your name has changed (for example after marriage), finish signing up, then change it under <b>Edit my details</b>.</div>}
                 <Field
                   label="Gender"
                 >

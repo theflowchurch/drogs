@@ -733,8 +733,19 @@ test("members update their own details any time, date of birth too (27 Nov); cor
   assert.equal(s.overrides.B1.city, "Kumasi");
   assert.equal(s.overrides.B1.phone, "+233240000000");
   assert.deepEqual(Object.keys(s.audit.at(-1).detail).sort(), ["city", "dob", "phone"]);
-  s = applyAction(s, bishop, "update", { firstName: "Someone", lastName: "Else", photoConfirmed: true });
-  assert.equal(s.registrations[0].data.name, "Ama Bishop", "the name is fixed after submission");
+  // Office, 19 Dec: members change their own name (a new surname after marriage); the link stays.
+  s = applyAction(s, bishop, "update", { firstName: "Ama", lastName: "Mensah", photoConfirmed: true }, undefined, refs);
+  assert.equal(s.registrations[0].data.name, "Ama Mensah");
+  assert.equal(s.registrations[0].data.referenceId, "B1");
+  assert.equal(s.overrides.B1.name, "Ama Mensah", "the record shows the new name");
+  assert.throws(() => applyAction(s, bishop, "update", { firstName: "Ama", lastName: " ", photoConfirmed: true }, undefined, refs), /last name/);
+});
+test("19 Dec: a bishop who changes his name keeps his pastors", () => {
+  const refs = [{ id: "B1", role: "bishop", name: "Ama Bishop", organization: "First Love" }, { id: "P1", role: "pastor", name: "Kojo Pastor", organization: "First Love", bishop: "Ama Bishop" }];
+  let s = applyAction(emptyState(), bishop, "submit", { ...profile(bishop, "bishop", "Ama Bishop"), referenceId: "B1" }, undefined, refs);
+  s = applyAction(s, bishop, "update", { firstName: "Ama", lastName: "Mensah", photoConfirmed: true }, undefined, refs);
+  assert.equal(overlayReferences(refs, s).find((p) => p.id === "P1").bishop, "Ama Mensah");
+  assert.equal(s.registrations[0].renameFrom, undefined);
 });
 test("a pastor who picks a different bishop is re-matched under the new one", () => {
   let s = setup();
