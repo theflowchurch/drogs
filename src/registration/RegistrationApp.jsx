@@ -116,7 +116,7 @@ import { rosterFrom, publicRosterFrom } from "./live-roster.mjs";
 import PageStructure from "./PageStructure.jsx";
 import OrderGroupsPicker from "./OrderGroupsPicker.jsx";
 import NewDenomination, { NEW_DENOMINATION } from "./NewDenomination.jsx";
-import { orderGroupsOf, withOrderGroups, inGroup, groupNames } from "./order-choices.mjs";
+import { orderGroupsOf, withOrderGroups, inGroup, groupNames, branchName } from "./order-choices.mjs";
 import { ORGANISATIONS as ORDER_STRUCTURE } from "./ministry-organisations.mjs";
 const RosterContext = createContext(people);
 // The office home is the office page already open: its address is never written in
@@ -344,7 +344,7 @@ function ProfileEditor({ current, state, actor, perform, onDone }) {
       <YearFields data={{ ...f, role: d.role, title: d.role === "pastor" ? titleFor({ ...d, ...f }) : f.title }} set={set} />
       {d.role === "bishop" && (
         <Field label="Your groups on the Order of Bishops" wide>
-          <OrderGroupsPicker structure={state.pageStructure || ORDER_STRUCTURE} value={f.orderGroups ?? d.orderGroups ?? orderGroupsOf(state.pageStructure || ORDER_STRUCTURE, d.referenceId)} onChange={(v) => setF((x) => ({ ...x, orderGroups: v }))} />
+          <OrderGroupsPicker structure={state.pageStructure || ORDER_STRUCTURE} value={f.orderGroups ?? d.orderGroups ?? orderGroupsOf(state.pageStructure || ORDER_STRUCTURE, d.referenceId)} onChange={(v) => setF((x) => ({ ...x, orderGroups: v }))} branch={branchName(f.denomination, f.country)} />
         </Field>
       )}
       {d.role === "pastor" && (
@@ -2532,7 +2532,7 @@ function RegistrationForm({
                 <YearFields data={data} set={set} />
                 {data.role === "bishop" && (
                   <Field label="Your groups on the Order of Bishops" wide>
-                    <OrderGroupsPicker structure={state.pageStructure || ORDER_STRUCTURE} value={data.orderGroups ?? orderGroupsOf(state.pageStructure || ORDER_STRUCTURE, data.referenceId)} onChange={(v) => set("orderGroups", v)} />
+                    <OrderGroupsPicker structure={state.pageStructure || ORDER_STRUCTURE} value={data.orderGroups ?? orderGroupsOf(state.pageStructure || ORDER_STRUCTURE, data.referenceId)} onChange={(v) => set("orderGroups", v)} branch={branchName(data.denomination || church?.config?.name, data.country)} />
                   </Field>
                 )}
                 {data.role === "pastor" && (

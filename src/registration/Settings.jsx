@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import * as api from './client';
 // Office-managed integration settings. Saved values are never shown back; the
 // office sees only whether each one is set.
-import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences, deadlineOf, deadlineCounts } from './model.mjs';
+import { catalogOf, feesOf, orgLabel, signupOf, SIGNUP_PAUSED, overlayReferences, deadlineOf, deadlineCounts, newBranchNames } from './model.mjs';
 import { orderGroupOptions } from './order-choices.mjs';
 import { ORGANISATIONS as ORDER_STRUCTURE } from './ministry-organisations.mjs';
 import { rosterFrom } from './live-roster.mjs';
@@ -101,10 +101,10 @@ function GroupDeadlines({ state, perform }) {
   const today = new Date().toISOString().slice(0, 10);
   const [confirming, setConfirming] = useState(false);
   const churchSections = new Set(['United Denominations of Lighthouse Group of Churches', 'First Love Movement', 'Affiliated Denominations']);
-  const groups = orderGroupOptions(state.pageStructure || ORDER_STRUCTURE).filter((s) => churchSections.has(s.name)).flatMap((s) => s.options.map((o) => o.name));
+  const people = rosterFrom(state, fallbackPeople);
+  const groups = [...orderGroupOptions(state.pageStructure || ORDER_STRUCTURE).filter((s) => churchSections.has(s.name)).flatMap((s) => s.options.map((o) => o.name)), ...newBranchNames(state, people)];
   const denominations = [...new Set(Object.values(catalogOf(state).denominations || {}).flat())].sort((a, b) => a.localeCompare(b));
   const target = pick ? { kind: pick.startsWith('d:') ? 'denomination' : 'group', name: pick.slice(2) } : null;
-  const people = rosterFrom(state, fallbackPeople);
   const count = (t) => deadlineCounts(state, people, t);
   const n = target ? count(target) : null;
   const done = (t) => applied.some((g) => g.kind === t.kind && g.name.toLowerCase() === t.name.toLowerCase());

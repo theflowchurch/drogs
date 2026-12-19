@@ -1,14 +1,21 @@
 "use client";
 import { useState } from "react";
-import { orderGroupOptions } from "./order-choices.mjs";
+import { orderGroupOptions, NEW_BRANCH, FIRST_LOVE_SECTION, sameBranch } from "./order-choices.mjs";
 
 // Office, 19 Nov: a bishop ticks every group they belong to on the Order of
 // Bishops pages, and may give their role in each (Chairman, Secretary…), or
 // leave it blank. Their country and church come from their own details.
 // One tidy row per group, a search, and what is chosen shown at the top.
-export default function OrderGroupsPicker({ structure, value = [], onChange }) {
-  const sections = orderGroupOptions(structure);
-  const names = new Map(sections.flatMap((s) => s.options.map((o) => [o.slug, o.name])));
+// Office, 19 Dec: First Love Movement also offers "my church in a new country", for a bishop
+// sent to start his church where it has no group yet. Its name is his own church and country
+// (branch), and it follows him if he moves. Where that group is already listed, he ticks it instead.
+export default function OrderGroupsPicker({ structure, value = [], onChange, branch = "" }) {
+  const listed = orderGroupOptions(structure);
+  const fl = listed.find((s) => s.slug === FIRST_LOVE_SECTION);
+  const already = branch && fl?.options.find((o) => sameBranch(o, branch));
+  const newLabel = branch ? `${branch} – my church in a new country` : "My church in a new country (fill in your church and country first)";
+  const sections = listed.map((s) => s === fl && (!already || value.some((c) => c.slug === NEW_BRANCH)) ? { ...s, options: [...s.options, { slug: NEW_BRANCH, name: newLabel, isNew: true }] } : s);
+  const names = new Map(sections.flatMap((s) => s.options.map((o) => [o.slug, o.isNew ? (branch || "My church in a new country") : o.name])));
   const chosen = new Map(value.map((c) => [c.slug, c]));
   const [q, setQ] = useState(""), [open, setOpen] = useState(() => new Set(sections.filter((s) => s.options.some((o) => chosen.has(o.slug))).map((s) => s.name)));
   const toggle = (slug, on) => onChange(on ? [...value, { slug, role: "" }] : value.filter((c) => c.slug !== slug));
@@ -39,8 +46,8 @@ export default function OrderGroupsPicker({ structure, value = [], onChange }) {
               {options.map((o) => {
                 const c = chosen.get(o.slug);
                 return (
-                  <li key={o.slug} className={c ? "is-on" : ""}>
-                    <label><input type="checkbox" checked={Boolean(c)} onChange={(e) => toggle(o.slug, e.target.checked)} /><span>{o.name}</span></label>
+                  <li key={o.slug} className={`${c ? "is-on" : ""} ${o.isNew ? "reg-order-new" : ""}`}>
+                    <label><input type="checkbox" checked={Boolean(c)} disabled={o.isNew && !branch && !c} onChange={(e) => toggle(o.slug, e.target.checked)} /><span>{o.name}{o.isNew && <small>Only if your church has no group in this list for the country you are in now. A new group is made for it on the Order of Bishops pages.</small>}</span></label>
                     {c && <input className="reg-order-role" value={c.role} maxLength={80} placeholder="Role (optional)" aria-label={`Your role in ${o.name} (optional)`} onChange={(e) => setRole(o.slug, e.target.value)} />}
                   </li>
                 );

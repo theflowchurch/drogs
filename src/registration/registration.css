@@ -4366,6 +4366,7 @@ input[type="date"] {
 .reg-order-list{list-style:none;margin:0;padding:0}
 .reg-order-list li{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:50px;padding:6px 16px;border-top:1px solid #eeebe3}
 .reg-order-list li.is-on{background:#f3f7ff}
+.reg-order-list li.reg-order-new{border-top:1px dashed #cfc9b8}.reg-order-list li.reg-order-new span{display:flex;flex-direction:column;gap:2px}.reg-order-list li.reg-order-new small{font-size:13px;font-weight:400;color:#6b6658}
 .reg-order-list label{display:flex!important;flex-direction:row!important;align-items:center!important;gap:12px;flex:1;min-width:0;cursor:pointer;font-size:15px;font-weight:500;margin:0}
 .reg-order-list input[type=checkbox]{width:18px!important;min-width:18px;height:18px!important;margin:0!important;padding:0!important;flex:none}
 .reg-order-list .reg-order-role{width:240px;max-width:45%;margin:0;padding:8px 10px;border:1px solid var(--line,#dcd8cc);border-radius:8px;font-size:14px;background:#fff}

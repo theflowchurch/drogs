@@ -1,4 +1,4 @@
-import { cleanOrderGroups, withOrderGroups } from './order-choices.mjs';
+import { cleanOrderGroups, withOrderGroups, NEW_BRANCH, firstLoveGroups, branchOf } from './order-choices.mjs';
 import { ORGANISATIONS as ORDER_STRUCTURE } from './ministry-organisations.mjs';
 import { checkReceipt, keptRates } from './receipt-auto.mjs';
 import { DENOMINATIONS } from "./denominations.mjs";
@@ -859,6 +859,18 @@ export function deadlineMembers(state, people, target) {
   const key = (v) => normalName(v).replace(/^the /, "");
   const name = key(target.name);
   return new Set(all.filter((p) => target.kind === "denomination" ? key(p.denomination) === name : key(p.group) === name || (p.orderGroups || []).some((g) => key(g) === name)).map((p) => p.id));
+}
+// Office, 19 Dec: groups made by bishops who ticked "my church in a new country", so the
+// office can give them a deadline like any other group.
+export function newBranchNames(state, people) {
+  const choices = state.orderChoices || orderChoicesOf(state);
+  if (!Object.values(choices).some((c) => c?.some((x) => x.slug === NEW_BRANCH))) return [];
+  const structure = state.pageStructure || ORDER_STRUCTURE;
+  const ids = new Set(Object.entries(choices).filter(([, c]) => c?.some((x) => x.slug === NEW_BRANCH)).map(([id]) => id));
+  const listed = new Set(firstLoveGroups(structure).map((x) => x.name));
+  const out = new Set();
+  for (const p of directoryPeople(state, people)) if (ids.has(p.referenceId || p.id) || ids.has(p.id)) { const n = branchOf(structure, p); if (n && !listed.has(n)) out.add(n); }
+  return [...out].sort();
 }
 // Office, 12 Dec: how many in a group stay and how many come off, as Admin counts them.
 // Office, 12 Dec: who counts as in good standing for a deadline: confirmed and paid. Someone whose

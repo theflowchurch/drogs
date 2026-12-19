@@ -10,9 +10,30 @@ export function orderGroupOptions(structure) {
   const sections = [];
   for (const g of structure?.groups || []) for (const o of g.organisations || []) {
     const options = (o.directoryGroups || []).filter((x) => x.slug && x.name).map((x) => ({ slug: x.slug, name: x.name.replace(/^The /, '') }));
-    if (options.length) sections.push({ name: o.name.replace(/^The /, '').trim(), options });
+    if (options.length) sections.push({ slug: o.slug, name: o.name.replace(/^The /, '').trim(), options });
   }
   return sections;
+}
+
+// Office, 19 Dec: a First Love Movement bishop sent to start his church in a country that
+// has no group yet ticks "my church in a new country". His group is then named from his own
+// record, church and country ("Go Ye Church – Belgium"), and is made on the Order pages the
+// first time; if he moves country it follows him. A name already listed joins that group.
+export const NEW_BRANCH = 'new-branch';
+export const FIRST_LOVE_SECTION = 'first-love-church';
+const branchKey = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
+const titled = (s) => { const t = String(s || '').trim(); return t === t.toLowerCase() ? t.replace(/\b\p{L}/gu, (c) => c.toUpperCase()) : t; };
+export const branchName = (church, country) => { const c = titled(church), k = titled(country); return c && k ? `${c} – ${k}` : ''; };
+export function firstLoveGroups(structure) {
+  for (const g of structure?.groups || []) for (const o of g.organisations || []) if (o.slug === FIRST_LOVE_SECTION) return (o.directoryGroups || []).filter((x) => x.slug && x.name);
+  return [];
+}
+// The listed group with this name, if there is one (by name or by its address).
+export const sameBranch = (x, name) => { const k = branchKey(name); return Boolean(k) && (branchKey(String(x.name || '').replace(/^The Bishops? of /, '')) === k || String(x.slug || '').replace(/-/g, ' ') === k); };
+// The group's name for a bishop who ticked it: the listed one, or his own church and country.
+export function branchOf(structure, person) {
+  const name = branchName(person?.denomination ?? person?.church, person?.country);
+  return name ? firstLoveGroups(structure).find((x) => sameBranch(x, name))?.name || name : '';
 }
 
 // The groups (and roles) a listed bishop is in today, to start their choice from.
@@ -49,12 +70,27 @@ export function putInGroup(g, card) {
   }
   (g.all || g.people).push(card);
 }
+// "My church in a new country" becomes the First Love line of his church and country: the one
+// listed, or a new line made for it at the end.
+function newBranch(groups, picked, id, cardFor) {
+  const rest = picked.filter((c) => c.slug !== NEW_BRANCH);
+  const fl = groups.find((g) => g.section === FIRST_LOVE_SECTION && g.parts);
+  const all = (g) => [...(g.people || []), ...(g.all || []), ...(g.parts || []).flatMap((p) => p.people)];
+  const who = cardFor(id) || groups.flatMap(all).find((c) => c.rosterId === id);
+  const name = branchName(who?.church, who?.country);
+  if (!fl || !name) return rest;
+  let part = fl.parts.find((p) => sameBranch(p, name));
+  if (!part) { part = { slug: `branch-${branchKey(name).replace(/ /g, '-')}`.slice(0, 80), name: `The Bishops of ${name}`, people: [], initials: '', colour: fl.parts[(fl.parts.length * 5 + 3) % Math.max(fl.parts.length, 1)]?.colour, branch: true }; fl.parts.push(part); }
+  const role = picked.find((c) => c.slug === NEW_BRANCH)?.role || '';
+  return rest.some((c) => c.slug === part.slug) ? rest : [...rest, { slug: part.slug, role }];
+}
 const KEPT = new Set(['emeritus']);
 const CHURCH_SECTIONS = new Set(['united-denominations', 'first-love-church', 'affiliated-denominations']);
 export function applyOrderChoices(groups, choices, cardFor) {
   if (!choices || !Object.keys(choices).length) return groups;
   const lists = (g) => [g.people || [], ...(g.all ? [g.all] : []), ...(g.parts || []).map((p) => p.people)];
-  for (const [id, chosen] of Object.entries(choices)) {
+  for (const [id, picked] of Object.entries(choices)) {
+    const chosen = picked.some((c) => c.slug === NEW_BRANCH) ? newBranch(groups, picked, id, cardFor) : picked;
     const existing = [];
     // Office, 10 Dec: Emeritus is the office's to keep; a bishop's own choice never takes them off it.
     // His church groups follow his choice only if he chose a church group, and his councils and
@@ -82,6 +118,7 @@ export function applyOrderChoices(groups, choices, cardFor) {
   const key = (p) => p.rosterId || p.name;
   for (const g of groups) {
     g.parts = g.parts?.filter((p) => p.people.length);
+    for (const p of g.parts || []) if (p.branch) p.name = p.name.replace(/^The Bishops? of /, new Set(p.people.map((c) => c.rosterId || c.name)).size === 1 ? 'The Bishop of ' : 'The Bishops of ');
     g.count = new Set((g.parts ? g.parts.flatMap((p) => p.people) : g.all || g.people).map(key)).size;
   }
   return groups;
@@ -123,10 +160,13 @@ export function withOrderGroups(list, structure, choices = {}) {
     }
   }
   // As on the pages (10 Dec): Emeritus stays, and a kind of group he chose none of stays as it was.
+  kindBySlug.set(NEW_BRANCH, 'church');
+  const personOf = new Map(list.flatMap((p) => [[p.id, p], ...(p.referenceId ? [[p.referenceId, p]] : [])]));
   for (const [id, chosen] of Object.entries(choices || {})) if (chosen?.length) {
     const kinds = new Set(chosen.map((c) => kindBySlug.get(c.slug)).filter(Boolean));
     const kept = [...(byPerson.get(id) || [])].filter((name) => name === keptName || !kinds.has(kindByName.get(name)));
-    byPerson.set(id, new Set([...kept, ...chosen.map((c) => bySlug.get(c.slug)).filter(Boolean)]));
+    const named = chosen.map((c) => c.slug === NEW_BRANCH ? branchOf(structure, personOf.get(id)) : bySlug.get(c.slug)).filter(Boolean);
+    byPerson.set(id, new Set([...kept, ...named]));
   }
   const own = (p) => byPerson.get(p.referenceId || p.id) || byPerson.get(p.id) || (p.role === 'bishop' ? byPerson.get(`name:${nameKey(p.name)}`) : null) || null;
   const bishops = new Map();
