@@ -761,6 +761,15 @@
                   "title": "Bishop",
                   "image": "assets/organisations/people/richard-afenyo-tsaku-eece2b37.webp",
                   "consecrated": "2024"
+                },
+                {
+                  "name": "Wisdom Kwesi Eli Tsyi",
+                  "rosterId": "B190",
+                  "bishop": true,
+                  "church": "Jesus Saviour Of The World Church International",
+                  "title": "Bishop",
+                  "image": "assets/organisations/people/wisdom-kwesi-eli-tsyi-b59cbe78.webp",
+                  "consecrated": "2018"
                 }
               ],
               "slug": "ud-ghana-west"
@@ -814,15 +823,6 @@
                   "title": "Bishop",
                   "image": "assets/organisations/people/emmanuel-kwaku-klutse-f22e14db.webp",
                   "consecrated": "2023"
-                },
-                {
-                  "name": "Wisdom Kwesi Eli Tsyi",
-                  "rosterId": "B190",
-                  "bishop": true,
-                  "church": "Jesus Saviour Of The World Church International",
-                  "title": "Bishop",
-                  "image": "assets/organisations/people/wisdom-kwesi-eli-tsyi-b59cbe78.webp",
-                  "consecrated": "2018"
                 },
                 {
                   "name": "Raymond Mensah",
