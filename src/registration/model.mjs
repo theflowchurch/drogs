@@ -348,6 +348,7 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // photo; it goes back to what our list holds (Bishop Phillippa-Marka Coker, his own portrait).
   // Office, 19 Dec: Bishop Isaac Koranteng and his pastors (First Love Campuses) are in Ghana; their
   // records had no country. Only a blank is filled, and their own answer when they register wins.
+  { id: 'armar-to-ud-2026-12-19', setOrganization: { ids: ['B325'], organization: 'United Denominations', group: 'UD Africa', from: 'First Love' } },
   { id: 'lay-president-groups-2026-12-19', fillBlank: [{ ids: ['P2615'], fields: { orderGroup: 'UD Ghana East' } }, { ids: ['P1062'], fields: { orderGroup: 'UD Europe' } }, { ids: ['P2499'], fields: { orderGroup: 'UD North America' } }] },
   { id: 'first-love-churches-2026-12-19', firstLoveChurches: FIRST_LOVE_CHURCHES },
   { id: 'koranteng-ghana-2026-12-19', fillBlank: [{ ids: ['B219','P3224','P4666','PF79','P3645','Sc13f7b33','PNb4979e641b6a','P4669','P1018','P973','P1442','P4670','S979b52f5','P1979','P2942','S146d05cb','P4672','PNd7b2ba667567','P4289','P4674','P2928','P4675','P3618','P4676','P3852','P4677','P3142','P4678','P4680','P4681','P3962','P514','PN8d8b40b7d769','P4682','S803c02ab','P4684','P353','P4326','P3445','P4685','S5c88b065','PNc05fe50133ad','PN5e09d64649bf','PN12a4884139f0','PNcac22be23559'], fields: { country: 'Ghana' } }] },
@@ -376,7 +377,9 @@ export function syncRoll(state, people, version) {
     if (a.group && groups[a.group]) groups[a.group].denominations.add(name);
   }
   // Records the office added (extraReferences) count too (office, 27 Nov: Stanley Osei-Bonsu's church).
-  for (const p of [...people, ...(state.extraReferences || [])]) {
+  for (const raw of [...people, ...(state.extraReferences || [])]) {
+    // Office, 19 Dec: under the organisation the office moved it to (a record moved to UD lists its church under UD).
+    const p = { ...raw, organization: state.overrides?.[raw.id]?.organization ?? raw.organization };
     if (!p.denomination || !p.organization) continue;
     if (!denominations[p.organization]) { organizations.push(p.organization); denominations[p.organization] = new Set(); }
     if (p.organization !== "FLOW" && p.organization !== "HJC") denominations[p.organization].add(p.denomination);
@@ -469,6 +472,25 @@ export function syncRoll(state, people, version) {
       next.catalog = { ...next.catalog, denominations: { ...next.catalog.denominations, 'First Love': firstLoveList(next.catalog.denominations['First Love']) },
         ...(logo ? { logos: { ...next.catalog.logos, ...Object.fromEntries(Object.values(churchOf).filter((n) => !next.catalog.logos[n]).map((n) => [n, logo])) } } : {}) };
     }
+  }
+  // Office, 19 Dec: a record (and its sign-ups) moves to another organisation; its church leaves
+  // the old organisation's list when nobody there uses it any more (UD's Others International Church).
+  for (const fix of fixes) if (fix.setOrganization) {
+    const { ids: list, organization, group, from } = fix.setOrganization;
+    const all = [...people, ...(next.extraReferences || [])];
+    const churches = new Set();
+    for (const id of list) {
+      const rec = all.find((p) => p.id === id);
+      if (!rec) continue;
+      const o = next.overrides[id] || {};
+      churches.add(o.denomination ?? rec.denomination);
+      next.overrides[id] = { ...o, organization, ...(group ? { group } : {}), _officeFields: [...new Set([...(o._officeFields || []), 'organization', ...(group ? ['group'] : [])])] };
+    }
+    const users = new Set((next.profiles || []).filter((p) => list.includes(p.referenceId)).map((p) => p.id));
+    next.registrations = (next.registrations || []).map((r) => (list.includes(r.data?.referenceId) || users.has(r.userId)) ? { ...r, data: { ...r.data, organization } } : r);
+    const still = (d) => all.some((p) => !list.includes(p.id) && ((next.overrides[p.id]?.organization ?? p.organization) === from) && ((next.overrides[p.id]?.denomination ?? p.denomination) === d));
+    if (next.catalog?.denominations?.[from]) next.catalog = { ...next.catalog, denominations: { ...next.catalog.denominations, [from]: next.catalog.denominations[from].filter((d) => !churches.has(d) || still(d)),
+      ...(next.catalog.denominations[organization] ? { [organization]: [...new Set([...next.catalog.denominations[organization], ...churches])].sort((a, b) => a.localeCompare(b)) } : {}) } };
   }
   // Office, 16 Dec: fields on a record that go back to what our list holds, even if the office set them.
   for (const fix of fixes) for (const { id, fields } of fix.clearFields || []) {

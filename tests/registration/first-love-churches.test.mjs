@@ -39,3 +39,15 @@ test('19 Dec: every group church has a page; the old First Love Church address i
   const snap = { overrides: { B229: { denomination: 'La Belle Eglise FL' }, P900: { denomination: 'La Belle Eglise FL' } }, hidden: [], roll: [] };
   assert.deepEqual(denominationPeople(snap, 'labelleeglisefl', refs).map((p) => p.id).sort(), ['B229', 'P900']);
 });
+
+test('19 Dec: Bishop Armar is UD, and UD\'s Others International Church leaves the First Love list', () => {
+  const recs = [{ id: 'B325', role: 'bishop', name: 'Nathaniel Nii Adjeidu Armar', organization: 'First Love', denomination: 'Others International Church', group: 'UD Africa', city: 'Harare', country: 'Zimbabwe' }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, recs, 'x').officeFixes.filter((f) => f !== 'armar-to-ud-2026-12-19');
+  let s = syncRoll({ ...emptyState(), year: 2027, officeFixes: done }, recs, 'x');
+  assert.equal(s.overrides.B325.organization, 'United Denominations');
+  assert.ok(!s.catalog.denominations['First Love'].includes('Others International Church'));
+  assert.ok(s.catalog.denominations['United Denominations'].includes('Others International Church'));
+  s = syncRoll(s, recs, 'y'); // a later update keeps it so
+  assert.ok(!s.catalog.denominations['First Love'].includes('Others International Church'));
+  assert.ok(s.catalog.denominations['United Denominations'].includes('Others International Church'));
+});
