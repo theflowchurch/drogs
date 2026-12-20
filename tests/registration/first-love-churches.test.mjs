@@ -59,3 +59,16 @@ test('19 Dec: pastors in the Reverend uniform are listed as Reverends', () => {
   assert.equal(s.overrides.P4523.title, 'Rev.');
   assert.ok(s.overrides.P4523._officeFields.includes('title'));
 });
+
+test('20 Dec: First Love Center Hq and First Love Centre become First Love Center', () => {
+  const recs = [{ id: 'B247', role: 'bishop', name: 'Thaddeus Boadi', organization: 'First Love', denomination: 'First Love Center', branch: 'First Love Center Hq' },
+    { id: 'P1', role: 'pastor', name: 'A B', organization: 'First Love', denomination: 'First Love Center', branch: 'First Love Centre' },
+    { id: 'P2', role: 'pastor', name: 'C D', organization: 'First Love', denomination: 'First Love Center', branch: 'Passion Campus' }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, recs, 'x').officeFixes.filter((f) => f !== 'first-love-center-branch-2026-12-20');
+  const start = { ...emptyState(), year: 2027, officeFixes: done, registrations: [{ userId: 'u1', year: 2027, status: 'confirmed', data: { church: 'First Love Center Hq' } }] };
+  const s = syncRoll(start, recs, 'x');
+  assert.equal(s.overrides.B247.branch, 'First Love Center');
+  assert.equal(s.overrides.P1.branch, 'First Love Center');
+  assert.equal(s.overrides.P2, undefined);
+  assert.equal(s.registrations[0].data.church, 'First Love Center');
+});

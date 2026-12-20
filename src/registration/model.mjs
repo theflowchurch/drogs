@@ -350,6 +350,8 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // records had no country. Only a blank is filled, and their own answer when they register wins.
   // Office, 19 Dec: pastors whose photo shows the Reverend's clerical collar are Reverends
   // (First Love Center, Campuses, UK, Madagascar, Mighty Foundations, Qodesh Family Churches).
+  // Office, 20 Dec: one spelling for First Love Center's main branch.
+  { id: 'first-love-center-branch-2026-12-20', mergeBranches: { from: ['First Love Center Hq', 'First Love Centre'], to: 'First Love Center' } },
   { id: 'collar-reverends-2026-12-19', setFields: [{ id: 'P4808', fields: { title: 'Rev.' } }, { id: 'P261', fields: { title: 'Rev.' } }, { id: 'P1186', fields: { title: 'Rev.' } }, { id: 'P1286', fields: { title: 'Rev.' } }, { id: 'P2062', fields: { title: 'Rev.' } }, { id: 'P2607', fields: { title: 'Rev.' } }, { id: 'P3931', fields: { title: 'Rev.' } }, { id: 'P4523', fields: { title: 'Rev.' } }, { id: 'P4526', fields: { title: 'Rev.' } }, { id: 'P4552', fields: { title: 'Rev.' } }, { id: 'P4608', fields: { title: 'Rev.' } }, { id: 'S60d7924b', fields: { title: 'Rev.' } }, { id: 'S3cd8eae7', fields: { title: 'Rev.' } }, { id: 'P4880', fields: { title: 'Rev.' } }, { id: 'S0e52f70b', fields: { title: 'Rev.' } }] },
   { id: 'armar-to-ud-2026-12-19', setOrganization: { ids: ['B325'], organization: 'United Denominations', group: 'UD Africa', from: 'First Love' } },
   { id: 'lay-president-groups-2026-12-19', fillBlank: [{ ids: ['P2615'], fields: { orderGroup: 'UD Ghana East' } }, { ids: ['P1062'], fields: { orderGroup: 'UD Europe' } }, { ids: ['P2499'], fields: { orderGroup: 'UD North America' } }] },
@@ -475,6 +477,18 @@ export function syncRoll(state, people, version) {
       next.catalog = { ...next.catalog, denominations: { ...next.catalog.denominations, 'First Love': firstLoveList(next.catalog.denominations['First Love']) },
         ...(logo ? { logos: { ...next.catalog.logos, ...Object.fromEntries(Object.values(churchOf).filter((n) => !next.catalog.logos[n]).map((n) => [n, logo])) } } : {}) };
     }
+  }
+  // Office, 20 Dec: branch names that mean the same place become one (records and sign-ups).
+  for (const fix of fixes) if (fix.mergeBranches) {
+    const { from, to } = fix.mergeBranches, old = new Set(from.map(normalName));
+    const same = (b) => Boolean(b) && old.has(normalName(b));
+    for (const raw of people) {
+      const o = next.overrides[raw.id] || {};
+      if (!same(o.branch ?? raw.branch)) continue;
+      next.overrides[raw.id] = { ...o, branch: to, _officeFields: [...new Set([...(o._officeFields || []), 'branch'])] };
+    }
+    for (const r of next.extraReferences || []) if (same(next.overrides[r.id]?.branch ?? r.branch)) { r.branch = to; if (next.overrides[r.id]?.branch) next.overrides[r.id] = { ...next.overrides[r.id], branch: to }; }
+    next.registrations = (next.registrations || []).map((r) => same(r.data?.church) ? { ...r, data: { ...r.data, church: to }, ...(r.shownData && same(r.shownData.church) ? { shownData: { ...r.shownData, church: to } } : {}) } : r);
   }
   // Office, 19 Dec: a record (and its sign-ups) moves to another organisation; its church leaves
   // the old organisation's list when nobody there uses it any more (UD's Others International Church).
