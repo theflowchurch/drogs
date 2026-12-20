@@ -9,14 +9,13 @@ import { openRecord, signedInCode, rememberCode } from "../registration/watch.mj
 //   long-press "Save to Photos" on a phone);
 // - on a computer, quietly reports a screenshot key (Print Screen, Windows+Shift+S,
 //   Cmd+Shift+3/4/5) when the browser sees one, with who was signed in and what was on screen;
-// - blurs private pages while the person is switched away (the phone's app switcher);
+// (Office, 20 Dec: private pages no longer blur while the person is switched away.)
 // - shows a signed-in member's faint account code on public pages as well.
 const live = process.env.NEXT_PUBLIC_REGISTRATION_BACKEND === "mysql";
 const officePage = () => /\/admin(\/|$)/.test(location.pathname);
 
 export default function SiteGuard() {
   const [code, setCode] = useState("");
-  const [away, setAway] = useState(false);
 
   useEffect(() => {
     const request = createRegistrationRequest({ getDoor: () => (officePage() ? "office" : "member") });
@@ -43,18 +42,6 @@ export default function SiteGuard() {
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("keyup", onKey, true);
 
-    // Private pages blur while switched away. Not while the person is inside a payment window
-    // or other embedded frame on the page (that also takes focus from the page).
-    let timer;
-    const leave = () => { clearTimeout(timer); timer = setTimeout(() => { if (document.documentElement.dataset.kcPrivate && document.activeElement?.tagName !== "IFRAME") setAway(true); }, 0); };
-    const back = () => { clearTimeout(timer); if (!document.hidden) setAway(false); };
-    const onVisible = () => (document.hidden ? (document.documentElement.dataset.kcPrivate && setAway(true)) : setAway(false));
-    window.addEventListener("blur", leave);
-    window.addEventListener("focus", back);
-    window.addEventListener("pagehide", () => document.documentElement.dataset.kcPrivate && setAway(true));
-    window.addEventListener("pageshow", back);
-    document.addEventListener("visibilitychange", onVisible);
-
     // A signed-in member's code on public pages too. Checked with the site, so a note left
     // on a shared computer after the session ended shows nothing.
     const refresh = () => setCode(signedInCode());
@@ -69,22 +56,12 @@ export default function SiteGuard() {
       document.removeEventListener("dragstart", stopPicture, true);
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("keyup", onKey, true);
-      window.removeEventListener("blur", leave);
-      window.removeEventListener("focus", back);
-      window.removeEventListener("pageshow", back);
-      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("kc-signed-in", refresh);
     };
   }, []);
 
-  useEffect(() => {
-    if (away) document.documentElement.dataset.kcAway = "1";
-    else delete document.documentElement.dataset.kcAway;
-  }, [away]);
-
   return (
     <>
-      {away && <div className="kc-away-cover" aria-hidden="true"><span>Kuriake Castle · private</span></div>}
       {code && <span className="kc-page-ref" aria-hidden="true">{code}</span>}
     </>
   );
