@@ -73,7 +73,7 @@ test('19 Dec: a bishop whose card points to his old record, and one renamed on h
   const of = (id) => out.find((p) => p.id === id).orderGroups || [];
   assert.ok(of('Xnew').includes('First Love Center'), 'the bishop, found by name');
   assert.ok(of('P1').includes('First Love Center'), 'his pastors follow');
-  assert.ok(of('P2').includes('First Love Campuses'), 'pastors who name her the old way follow her');
+  assert.ok(of('P2').includes('Frontliners'), 'pastors who name her the old way follow her');
   assert.deepEqual(of('P3'), [], 'nobody else is moved');
   // While the old record is still on the list, the card belongs to it, not to a namesake.
   const both = withOrderGroups([{ id: 'B194', role: 'bishop', name: 'Joshua Heward-Mills', ...base }, ...list], ORGANISATIONS, {});

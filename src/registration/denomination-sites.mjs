@@ -11,6 +11,8 @@ const pathOfName = (name) => String(name || '').toLowerCase().normalize('NFD').r
 const firstLoveSite = (name) => { const { path, ...site } = firstLove; return { ...site, name, shortName: name, subtitle: '', denominations: [name], firstLoveGroup: true }; };
 const CHURCH_SITES = {
   ...Object.fromEntries(NEW_FIRST_LOVE_CHURCHES.map((name) => [pathOfName(name), name === 'First Love Center' ? { ...firstLoveSite(name), denominations: ['First Love Center', 'First Love Church'] } : firstLoveSite(name)])),
+  // Office, 22 Dec: First Love Campuses is now Frontliners; its old address still shows the page.
+  firstlovecampuses: { ...firstLoveSite('Frontliners'), denominations: ['Frontliners', 'First Love Campuses'], alias: 'frontliners' },
   // The old address shows First Love Center, and anyone still under the old name "First Love Church".
   ...Object.fromEntries(denominationCatalog.map(({ path, ...site }) => [path, path === 'firstlovechurch' ? { ...firstLoveSite('First Love Center'), denominations: ['First Love Center', 'First Love Church'], alias: 'firstlovecenter' } : site])),
   lighthousechapelinternational: {

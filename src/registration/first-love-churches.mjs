@@ -3,7 +3,7 @@
 // church already has takes "FL" at the end; a name two First Love groups share takes the country.
 export const FIRST_LOVE_CHURCHES = {
   'First Love Center': 'First Love Center',
-  'First Love Campuses': 'First Love Campuses',
+  'Frontliners': 'Frontliners',
   'First Love UK': 'First Love UK',
   'Only Jesus UK': 'Only Jesus UK',
   "Centre Chrétien de l'Amour – DR Congo": "Centre Chrétien de l'Amour",

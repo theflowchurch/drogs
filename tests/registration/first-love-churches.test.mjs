@@ -72,3 +72,27 @@ test('20 Dec: First Love Center Hq and First Love Centre become First Love Cente
   assert.equal(s.overrides.P2, undefined);
   assert.equal(s.registrations[0].data.church, 'First Love Center');
 });
+
+test('22 Dec: First Love Campuses is now Frontliners on records, sign-ups, the list and the pages', () => {
+  const camp = { organization: 'First Love', denomination: 'First Love Campuses', city: 'Accra', country: 'Ghana', group: 'First Love' };
+  const recs = [{ id: 'B219', role: 'bishop', name: 'Isaac Koranteng', ...camp }, { id: 'P1', role: 'pastor', name: 'Campus Pastor', bishop: 'Isaac Koranteng', ...camp },
+    { id: 'P2', role: 'pastor', name: 'Other Pastor', ...fl }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, recs, 'x').officeFixes.filter((f) => f !== 'frontliners-2026-12-22');
+  const start = { ...emptyState(), year: 2027, officeFixes: done,
+    catalog: { denominations: { 'First Love': ['First Love Campuses', 'First Love Center'] }, groups: {}, logos: { 'First Love Campuses': 'x.png' } },
+    registrations: [{ userId: 'u1', year: 2027, status: 'confirmed', data: { denomination: 'First Love Campuses', church: 'First Love Campuses', organization: 'First Love' }, shownData: { denomination: 'First Love Campuses' } }] };
+  const s = syncRoll(start, recs, 'x');
+  assert.equal(s.overrides.B219.denomination, 'Frontliners');
+  assert.equal(s.overrides.P1.denomination, 'Frontliners');
+  assert.equal(s.overrides.P2?.denomination, undefined);
+  assert.equal(s.registrations[0].data.denomination, 'Frontliners');
+  assert.equal(s.registrations[0].data.church, 'Frontliners');
+  assert.equal(s.registrations[0].data.organization, 'First Love');
+  assert.equal(s.registrations[0].shownData.denomination, 'Frontliners');
+  assert.ok(s.catalog.denominations['First Love'].includes('Frontliners'));
+  assert.ok(!s.catalog.denominations['First Love'].includes('First Love Campuses'));
+  assert.equal(DENOMINATION_SITES.frontliners.name, 'Frontliners');
+  assert.equal(DENOMINATION_SITES.firstlovecampuses.alias, 'frontliners');
+  assert.equal(churchOfDenomination('Frontliners'), 'frontliners');
+  assert.ok(firstLoveList([]).includes('Frontliners') && !firstLoveList([]).includes('First Love Campuses'));
+});

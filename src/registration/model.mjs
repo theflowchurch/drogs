@@ -351,6 +351,8 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // Office, 19 Dec: pastors whose photo shows the Reverend's clerical collar are Reverends
   // (First Love Center, Campuses, UK, Madagascar, Mighty Foundations, Qodesh Family Churches).
   // Office, 20 Dec: one spelling for First Love Center's main branch.
+  // Office, 22 Dec: First Love Campuses is now called Frontliners (records, sign-ups, lists, pages).
+  { id: 'frontliners-2026-12-22', renameChurch: { from: 'First Love Campuses', to: 'Frontliners' } },
   { id: 'first-love-center-branch-2026-12-20', mergeBranches: { from: ['First Love Center Hq', 'First Love Centre'], to: 'First Love Center' } },
   { id: 'collar-reverends-2026-12-19', setFields: [{ id: 'P4808', fields: { title: 'Rev.' } }, { id: 'P261', fields: { title: 'Rev.' } }, { id: 'P1186', fields: { title: 'Rev.' } }, { id: 'P1286', fields: { title: 'Rev.' } }, { id: 'P2062', fields: { title: 'Rev.' } }, { id: 'P2607', fields: { title: 'Rev.' } }, { id: 'P3931', fields: { title: 'Rev.' } }, { id: 'P4523', fields: { title: 'Rev.' } }, { id: 'P4526', fields: { title: 'Rev.' } }, { id: 'P4552', fields: { title: 'Rev.' } }, { id: 'P4608', fields: { title: 'Rev.' } }, { id: 'S60d7924b', fields: { title: 'Rev.' } }, { id: 'S3cd8eae7', fields: { title: 'Rev.' } }, { id: 'P4880', fields: { title: 'Rev.' } }, { id: 'S0e52f70b', fields: { title: 'Rev.' } }] },
   { id: 'armar-to-ud-2026-12-19', setOrganization: { ids: ['B325'], organization: 'United Denominations', group: 'UD Africa', from: 'First Love' } },
@@ -489,6 +491,26 @@ export function syncRoll(state, people, version) {
     }
     for (const r of next.extraReferences || []) if (same(next.overrides[r.id]?.branch ?? r.branch)) { r.branch = to; if (next.overrides[r.id]?.branch) next.overrides[r.id] = { ...next.overrides[r.id], branch: to }; }
     next.registrations = (next.registrations || []).map((r) => same(r.data?.church) ? { ...r, data: { ...r.data, church: to }, ...(r.shownData && same(r.shownData.church) ? { shownData: { ...r.shownData, church: to } } : {}) } : r);
+  }
+  // Office, 22 Dec: a church takes a new name; its people keep their organisation and group.
+  for (const fix of fixes) if (fix.renameChurch) {
+    const { from, to } = fix.renameChurch, swap = (v) => v === from ? to : v;
+    for (const raw of [...people, ...(next.extraReferences || [])]) {
+      const o = next.overrides[raw.id] || {};
+      if ((o.denomination ?? raw.denomination) !== from) continue;
+      next.overrides[raw.id] = { ...o, denomination: to, _officeFields: [...new Set([...(o._officeFields || []), 'denomination'])] };
+    }
+    next.extraReferences = (next.extraReferences || []).map((x) => x.denomination === from ? { ...x, denomination: to } : x);
+    const fixData = (d) => d && (d.denomination === from || d.church === from) ? { ...d, denomination: swap(d.denomination), church: swap(d.church) } : d;
+    next.registrations = (next.registrations || []).map((r) => ({ ...r, data: fixData(r.data), ...(r.shownData ? { shownData: fixData(r.shownData) } : {}) }));
+    if (next.catalog) {
+      const logos = { ...(next.catalog.logos || {}) };
+      if (logos[from]) { logos[to] ||= logos[from]; delete logos[from]; }
+      const list = (l) => [...new Set((l || []).map(swap))];
+      next.catalog = { ...next.catalog, logos,
+        denominations: Object.fromEntries(Object.entries(next.catalog.denominations || {}).map(([k, l]) => [k, list(l)])),
+        groups: Object.fromEntries(Object.entries(next.catalog.groups || {}).map(([k, g]) => [k, { ...g, denominations: list(g.denominations) }])) };
+    }
   }
   // Office, 19 Dec: a record (and its sign-ups) moves to another organisation; its church leaves
   // the old organisation's list when nobody there uses it any more (UD's Others International Church).
