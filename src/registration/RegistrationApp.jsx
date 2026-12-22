@@ -707,14 +707,17 @@ export default function RegistrationApp({
     localStorage.setItem("kc-sidebar-hidden", next ? "yes" : "no");
   };
   const [pubError, setPubError] = useState("");
-  const loadPublic = () => { setPubError(""); publicSnapshots.current.refresh().catch((e) => setPubError(e.message)); };
+  // Office, 22 Dec: no server error is shown to visitors. A failed first load tries again by itself
+  // (every few seconds) and only then says it is still opening; a failed refresh keeps the list shown.
+  const publicRetry = useRef(null);
+  const loadPublic = () => { publicSnapshots.current.refresh().then(() => setPubError("")).catch((e) => { setPubError(e.message || "waiting"); clearTimeout(publicRetry.current); publicRetry.current = setTimeout(loadPublic, 5000); }); };
   useEffect(() => {
     // The public directory needs no account at all.
     if (!browse || showDirectoryDemo) return;
     loadPublic();
     const timer = setInterval(loadPublic, 30000);
     window.addEventListener('focus', loadPublic);
-    return () => { clearInterval(timer); window.removeEventListener('focus', loadPublic); };
+    return () => { clearInterval(timer); clearTimeout(publicRetry.current); window.removeEventListener('focus', loadPublic); };
   }, [browse, showDirectoryDemo]);
   useEffect(() => {
     if (!actor) return;
@@ -1014,9 +1017,8 @@ export default function RegistrationApp({
         pub ? (
           <PublicDirectory data={{ ...pub, photos: pub.photos }} />
         ) : pubError ? (
-          <div className="reg-loading" role="alert">
-            <p>The directory could not be opened. {pubError}</p>
-            <button type="button" className="reg-primary" onClick={loadPublic}>Try again</button>
+          <div className="reg-loading" role="status">
+            <p>Still opening the directory… This can take a moment. The page will update by itself.</p>
           </div>
         ) : (
           <div className="reg-loading" role="status">

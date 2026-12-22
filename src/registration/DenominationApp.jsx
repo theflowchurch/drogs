@@ -20,8 +20,11 @@ const SearchIcon = () => <svg width="19" height="19" viewBox="0 0 24 24" fill="n
 const thumb = path => path.replace(/^(assets\/portraits)\/([^/]+)\.[^.]+$/, '$1/thumbs/$2.webp');
 
 function useChurchRoster(site) {
-  const [data, setData] = useState(null), [error, setError] = useState('');
-  const inFlight = useRef(false), mounted = useRef(false);
+  // Office, 22 Dec: visitors never see a server error here. A refresh that fails keeps the list
+  // already shown; a first load that fails keeps trying by itself, and after a while says it is
+  // still loading.
+  const [data, setData] = useState(null), [slow, setSlow] = useState(false);
+  const inFlight = useRef(false), mounted = useRef(false), failures = useRef(0), again = useRef(null), loaded = useRef(false);
   async function load() {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -31,12 +34,20 @@ function useChurchRoster(site) {
       const api = await import('./client');
       const snapshot = await api.publicDirectory();
       if (!Array.isArray(snapshot.referencePeople)) {
-        if (process.env.NEXT_PUBLIC_REGISTRATION_BACKEND === 'mysql') throw Error('The current directory could not be loaded. Please try again shortly.');
+        if (process.env.NEXT_PUBLIC_REGISTRATION_BACKEND === 'mysql') throw Error('not ready');
         snapshot.referencePeople = (await import('./public-people.json')).default;
       }
-      if (mounted.current) { setData(snapshot); setError(''); }
+      failures.current = 0; loaded.current = true;
+      if (mounted.current) { setData(snapshot); setSlow(false); }
     }
-    catch (e) { if (mounted.current) setError(e.message); }
+    catch {
+      failures.current += 1;
+      if (mounted.current && !loaded.current) {
+        if (failures.current >= 3) setSlow(true);
+        clearTimeout(again.current);
+        again.current = setTimeout(load, Math.min(15000, 2000 * failures.current));
+      }
+    }
     finally { inFlight.current = false; }
   }
   useEffect(() => {
@@ -44,10 +55,10 @@ function useChurchRoster(site) {
     load();
     const timer = setInterval(() => { if (!document.hidden) load(); }, 30000);
     window.addEventListener('focus', load);
-    return () => { mounted.current = false; clearInterval(timer); window.removeEventListener('focus', load); };
+    return () => { mounted.current = false; clearInterval(timer); clearTimeout(again.current); window.removeEventListener('focus', load); };
   }, []);
   const list = useMemo(() => data ? denominationPeople(data, site) : [], [data, site]);
-  return { data, error, list, retry: load };
+  return { data, slow, list };
 }
 
 function MinisterPortrait({ person, full = false }) {
@@ -117,7 +128,7 @@ function DirectoryFilters({ site, filter, cities, update, reset }) {
   </div>;
 }
 function DenominationDirectory({ site }) {
-  const { data, error, list, retry } = useChurchRoster(site);
+  const { data, slow, list } = useChurchRoster(site);
   const [filter, setFilter] = useState({ q: '', city: '', gender: '' }), [limit, setLimit] = useState(48);
   const sections = useMemo(() => ministerSections(list, filter), [list, filter]);
   const cities = useMemo(() => [...new Set(list.map(p => p.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [list]);
@@ -137,8 +148,7 @@ function DenominationDirectory({ site }) {
       ? <div className="denom-named-title">{config.logoHeading && config.logo && <a href={churchHref(site, '', base)} className="denom-named-logo" aria-label={`${config.name} home`}><img src={`${base}/${config.logo}`} alt="" style={config.logoScale ? { width: `${config.logoScale * 100}%`, height: `${config.logoScale * 100}%`, margin: "auto", borderRadius: 0 } : undefined}/></a>}<h1 className="denom-named-heading"><span>{config.name}</span><span>{config.directoryHeading}</span>{totalLine}</h1></div>
       : <><p className="denom-kicker">LICENSED BISHOPS & PASTORS</p><h1>{config.directoryHeading}{totalLine}</h1></>}</div></div>
     {!simple && <DirectoryFilters site={config.visualStyle || site} filter={filter} cities={cities} update={update} reset={reset}/>}
-    {error && <div className="denom-load-error" role="alert"><p>{data ? 'The latest update could not be loaded. ' : ''}{error}</p><button className="denom-nav-button" type="button" onClick={retry}>Try again</button></div>}
-    {!data && !error && <div className="denom-loading" role="status">Loading ministers…</div>}
+    {!data && <div className="denom-loading" role="status">{slow ? 'Still loading the ministers… This can take a moment. The page will update by itself.' : 'Loading ministers…'}</div>}
     {data && <>
       {sections.bishops.length > 0 && <section className="denom-minister-section" aria-label="Bishops"><h2>{sections.bishops.length === 1 ? 'Bishop' : 'Bishops'}</h2><MinisterGrid list={sections.bishops} year={data.year}/></section>}
       {sections.pastors.length > 0 && <section className="denom-minister-section" aria-label="Pastors"><h2>{sections.pastors.length === 1 ? 'Pastor' : 'Pastors'}</h2><MinisterGrid list={sections.pastors.slice(0, limit)} year={data.year}/>{sections.pastors.length > limit && <button type="button" className="denom-nav-button denom-more" onClick={() => setLimit(n => n + 48)}>Show more pastors <Arrow/></button>}</section>}

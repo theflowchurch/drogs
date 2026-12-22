@@ -28,12 +28,12 @@ export function createRegistrationRequest({ fetcher = (...args) => fetch(...args
           }
           return data;
         }
-        failure = Error('The registration server is unavailable. Please try again shortly.');
+        failure = Error('The site is busy for a moment. Please wait a few seconds and try again.');
       } catch (error) {
         if (error.status) throw error; // permission/validation errors are final
         failure = controller.signal.aborted
-          ? Error('The connection is taking too long. Please try again.')
-          : Error('The registration server is unavailable. Please try again shortly.');
+          ? Error('This is taking a little longer than usual. Please wait a few seconds and try again.')
+          : Error('The site is busy for a moment. Please wait a few seconds and try again.');
       } finally { clearTimeout(timer); }
       if (attempt + 1 === tries) throw failure;
       await wait(350);
