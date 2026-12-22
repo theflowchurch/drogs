@@ -1018,11 +1018,11 @@ export default function RegistrationApp({
           <PublicDirectory data={{ ...pub, photos: pub.photos }} />
         ) : pubError ? (
           <div className="reg-loading" role="status">
-            <p>Still opening the directory… This can take a moment. The page will update by itself.</p>
+            <p>Loading…</p>
           </div>
         ) : (
           <div className="reg-loading" role="status">
-            Opening the directory…
+            Loading…
           </div>
         )
       ) : office && !actor && checking ? (

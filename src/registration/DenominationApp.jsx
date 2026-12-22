@@ -128,7 +128,7 @@ function DirectoryFilters({ site, filter, cities, update, reset }) {
   </div>;
 }
 function DenominationDirectory({ site }) {
-  const { data, slow, list } = useChurchRoster(site);
+  const { data, list } = useChurchRoster(site);
   const [filter, setFilter] = useState({ q: '', city: '', gender: '' }), [limit, setLimit] = useState(48);
   const sections = useMemo(() => ministerSections(list, filter), [list, filter]);
   const cities = useMemo(() => [...new Set(list.map(p => p.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [list]);
@@ -148,7 +148,7 @@ function DenominationDirectory({ site }) {
       ? <div className="denom-named-title">{config.logoHeading && config.logo && <a href={churchHref(site, '', base)} className="denom-named-logo" aria-label={`${config.name} home`}><img src={`${base}/${config.logo}`} alt="" style={config.logoScale ? { width: `${config.logoScale * 100}%`, height: `${config.logoScale * 100}%`, margin: "auto", borderRadius: 0 } : undefined}/></a>}<h1 className="denom-named-heading"><span>{config.name}</span><span>{config.directoryHeading}</span>{totalLine}</h1></div>
       : <><p className="denom-kicker">LICENSED BISHOPS & PASTORS</p><h1>{config.directoryHeading}{totalLine}</h1></>}</div></div>
     {!simple && <DirectoryFilters site={config.visualStyle || site} filter={filter} cities={cities} update={update} reset={reset}/>}
-    {!data && <div className="denom-loading" role="status">{slow ? 'Still loading the ministers… This can take a moment. The page will update by itself.' : 'Loading ministers…'}</div>}
+    {!data && <div className="denom-loading" role="status">Loading…</div>}
     {data && <>
       {sections.bishops.length > 0 && <section className="denom-minister-section" aria-label="Bishops"><h2>{sections.bishops.length === 1 ? 'Bishop' : 'Bishops'}</h2><MinisterGrid list={sections.bishops} year={data.year}/></section>}
       {sections.pastors.length > 0 && <section className="denom-minister-section" aria-label="Pastors"><h2>{sections.pastors.length === 1 ? 'Pastor' : 'Pastors'}</h2><MinisterGrid list={sections.pastors.slice(0, limit)} year={data.year}/>{sections.pastors.length > limit && <button type="button" className="denom-nav-button denom-more" onClick={() => setLimit(n => n + 48)}>Show more pastors <Arrow/></button>}</section>}
