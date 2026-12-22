@@ -1156,3 +1156,10 @@ test("19 Dec: a Reverend on our records who signs up as a bishop is offered the 
   assert.equal(rec.role, "bishop");
   assert.equal(titleFor(rec), "Bishop");
 });
+
+test("22 Dec: a bishop may leave year ordained blank (pastor to bishop); a Reverend still gives it", () => {
+  const s = applyAction(emptyState(), bishop, "submit", { ...profile(bishop, "bishop", "Ama Bishop"), yearOrdained: "" });
+  assert.equal(s.registrations.length, 1);
+  assert.throws(() => applyAction(emptyState(), other, "submit", { ...profile(other, "bishop", "Kofi Bishop"), yearOrdained: "20x" }), /year you were ordained/);
+  assert.throws(() => applyAction(emptyState(), pastor, "submit", { ...profile(pastor), title: "Rev.", yearOrdained: "" }), /year you were ordained/);
+});

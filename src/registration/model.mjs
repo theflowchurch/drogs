@@ -1417,7 +1417,9 @@ export function validateProfile(p, email, { draft = false, catalog = { organizat
       if (!/^(19|20)\d{2}$/.test(q[k]) || +q[k] < 1940 || +q[k] > new Date().getUTCFullYear()) throw Error(`Enter the year you were ${label} (four digits, e.g. 2015).`);
     };
     year("yearAppointed", "appointed", true);
-    year("yearOrdained", "ordained", q.role === "bishop" || /rev/i.test(p.title || ""));
+    // Office, 22 Dec: a bishop who went from pastor to bishop was never ordained a Reverend, so for
+    // bishops it is optional (checked only when given); Reverends still give it.
+    year("yearOrdained", "ordained", (q.role !== "bishop" && /rev/i.test(p.title || "")) || (q.role === "bishop" && Boolean(String(q.yearOrdained || "").trim())));
     year("yearConsecrated", "consecrated", q.role === "bishop");
     const denominations = catalog.denominations[q.organization] || [];
     // A bishop may bring a denomination that is not on the list yet (19 Nov); one

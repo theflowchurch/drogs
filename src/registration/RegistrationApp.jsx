@@ -1801,10 +1801,10 @@ function BranchField({ roster, denomination, value, onChange, required = false }
 export const needsOrdained = (d) => d.role === "bishop" || /rev/i.test(d.title || "");
 const thisYear = new Date().getFullYear();
 function YearFields({ data, set }) {
-  const year = (k, label) => <Field label={label}><input required inputMode="numeric" pattern="(19|20)[0-9]{2}" maxLength={4} placeholder="e.g. 2015" value={data[k] || ""} onChange={(e) => set(k, e.target.value.replace(/[^0-9]/g, "").slice(0, 4))} title={`A four-digit year, 1940 to ${thisYear}`} /></Field>;
+  const year = (k, label, optional = false, hint) => <Field label={optional ? `${label} (optional)` : label} hint={hint}><input required={!optional} inputMode="numeric" pattern="(19|20)[0-9]{2}" maxLength={4} placeholder="e.g. 2015" value={data[k] || ""} onChange={(e) => set(k, e.target.value.replace(/[^0-9]/g, "").slice(0, 4))} title={`A four-digit year, 1940 to ${thisYear}`} /></Field>;
   return <>
     {year("yearAppointed", "Year appointed")}
-    {needsOrdained(data) && year("yearOrdained", "Year ordained")}
+    {needsOrdained(data) && (data.role === "bishop" ? year("yearOrdained", "Year ordained", true, "Leave blank if you were not ordained a Reverend.") : year("yearOrdained", "Year ordained"))}
     {data.role === "bishop" && year("yearConsecrated", "Year consecrated")}
   </>;
 }
