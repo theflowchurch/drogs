@@ -353,6 +353,9 @@ const OFFICE_FIXES = [{ id: 'restore-seven-2026-11-17', restore: ['Sb8c7d044', '
   // Office, 20 Dec: one spelling for First Love Center's main branch.
   // Office, 22 Dec: First Love Campuses is now called Frontliners (records, sign-ups, lists, pages).
   { id: 'frontliners-2026-12-22', renameChurch: { from: 'First Love Campuses', to: 'Frontliners' } },
+  // Office, 26 Dec: West End City Church(es) is UD Ghana West's in every grouping. The old spelling
+  // without "es" joins the church's name, and the chairman's list always holds it.
+  { id: 'west-end-ud-ghana-west-2026-12-26', renameChurch: { from: 'West End City Church', to: 'West End City Churches' }, chairDenominations: { 'West End City Churches': 'UD Ghana West' } },
   { id: 'first-love-center-branch-2026-12-20', mergeBranches: { from: ['First Love Center Hq', 'First Love Centre'], to: 'First Love Center' } },
   { id: 'collar-reverends-2026-12-19', setFields: [{ id: 'P4808', fields: { title: 'Rev.' } }, { id: 'P261', fields: { title: 'Rev.' } }, { id: 'P1186', fields: { title: 'Rev.' } }, { id: 'P1286', fields: { title: 'Rev.' } }, { id: 'P2062', fields: { title: 'Rev.' } }, { id: 'P2607', fields: { title: 'Rev.' } }, { id: 'P3931', fields: { title: 'Rev.' } }, { id: 'P4523', fields: { title: 'Rev.' } }, { id: 'P4526', fields: { title: 'Rev.' } }, { id: 'P4552', fields: { title: 'Rev.' } }, { id: 'P4608', fields: { title: 'Rev.' } }, { id: 'S60d7924b', fields: { title: 'Rev.' } }, { id: 'S3cd8eae7', fields: { title: 'Rev.' } }, { id: 'P4880', fields: { title: 'Rev.' } }, { id: 'S0e52f70b', fields: { title: 'Rev.' } }] },
   { id: 'armar-to-ud-2026-12-19', setOrganization: { ids: ['B325'], organization: 'United Denominations', group: 'UD Africa', from: 'First Love' } },
@@ -512,6 +515,8 @@ export function syncRoll(state, people, version) {
         groups: Object.fromEntries(Object.entries(next.catalog.groups || {}).map(([k, g]) => [k, { ...g, denominations: list(g.denominations) }])) };
     }
   }
+  // Office, 26 Dec: a church is placed in a chairman's group (his Group admin list).
+  for (const fix of fixes) if (fix.chairDenominations) next.chairDenominations = { ...(next.chairDenominations || {}), ...fix.chairDenominations };
   // Office, 19 Dec: a record (and its sign-ups) moves to another organisation; its church leaves
   // the old organisation's list when nobody there uses it any more (UD's Others International Church).
   for (const fix of fixes) if (fix.setOrganization) {

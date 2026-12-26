@@ -96,3 +96,18 @@ test('22 Dec: First Love Campuses is now Frontliners on records, sign-ups, the l
   assert.equal(churchOfDenomination('Frontliners'), 'frontliners');
   assert.ok(firstLoveList([]).includes('Frontliners') && !firstLoveList([]).includes('First Love Campuses'));
 });
+
+test('26 Dec: West End City Churches is in UD Ghana West everywhere; the old spelling joins it', async () => {
+  const { groupScope } = await import('../../src/registration/model.mjs');
+  const ud = { organization: 'United Denominations', group: 'UD Ghana', city: 'Takoradi', country: 'Ghana' };
+  const recs = [{ id: 'B166', role: 'bishop', name: 'Richard Afenyo Tsaku', denomination: 'West End City Churches', ...ud },
+    { id: 'P1', role: 'pastor', name: 'West Pastor', bishop: 'Richard Afenyo Tsaku', denomination: 'West End City Churches', ...ud }];
+  const done = syncRoll({ ...emptyState(), officeFixes: [] }, recs, 'x').officeFixes.filter((f) => f !== 'west-end-ud-ghana-west-2026-12-26');
+  const start = { ...emptyState(), year: 2027, officeFixes: done,
+    registrations: [{ userId: 'u1', year: 2027, status: 'confirmed', data: { role: 'pastor', firstName: 'New', lastName: 'Pastor', name: 'New Pastor', denomination: 'West End City Church', organization: 'United Denominations' } }] };
+  const s = syncRoll(start, recs, 'x');
+  assert.equal(s.registrations[0].data.denomination, 'West End City Churches');
+  assert.equal(s.chairDenominations['West End City Churches'], 'UD Ghana West');
+  assert.ok(!(s.catalog.denominations['United Denominations'] || []).includes('West End City Church'));
+  assert.ok(groupScope(s, recs, 'UD Ghana West').denominations.has('West End City Churches'));
+});
